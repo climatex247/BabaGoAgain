@@ -1,22 +1,27 @@
 'use strict';
 
 const mysql = require('mysql2/promise');
-const fs = require('fs');
 const path = require('path');
 
 require('dotenv').config({
   path: path.join(__dirname, '.env.mysql')
 });
 
+const databaseUrl = process.env.DATABASE_URL;
+
+if (!databaseUrl) {
+  throw new Error('DATABASE_URL is missing from backend/.env.mysql');
+}
+
+const connectionUrl = new URL(databaseUrl);
+
 const pool = mysql.createPool({
-  host: process.env.MYSQL_HOST,
-  port: Number(process.env.MYSQL_PORT || 3306),
-  database: process.env.MYSQL_DATABASE,
-  user: process.env.MYSQL_USER,
-  password: process.env.MYSQL_PASSWORD,
-  // TLS verification stays enabled by default. Disable it only for isolated local CI MySQL.
+  host: connectionUrl.hostname,
+  port: Number(connectionUrl.port || 3306),
+  database: decodeURIComponent(connectionUrl.pathname.replace(/^\/+/, '')),
+  user: decodeURIComponent(connectionUrl.username),
+  password: decodeURIComponent(connectionUrl.password),
   ssl: process.env.MYSQL_SSL === 'false' ? undefined : {
-    ca: fs.readFileSync(process.env.MYSQL_CA_PATH || path.join(__dirname, 'mysql-ca.pem'), 'utf8'),
     rejectUnauthorized: true
   },
   waitForConnections: true,
@@ -25,7 +30,6 @@ const pool = mysql.createPool({
   queueLimit: 0,
   charset: 'utf8mb4'
 });
-
 
 function convertSql(sql) {
   sql = sql.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, 'INSERT IGNORE INTO');
