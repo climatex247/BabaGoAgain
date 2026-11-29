@@ -4,8 +4,7 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - 'backend/**'
+    paths:      - 'backend/**'
       - 'frontend/**'
       - 'tests/**'
       - '.github/workflows/wallet-security.yml'
@@ -38,6 +37,7 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     env:
+      DATABASE_URL: mysql://root:ci-root-password@127.0.0.1:3306/bga_wallet_test
       MYSQL_HOST: 127.0.0.1
       MYSQL_PORT: 3306
       MYSQL_DATABASE: bga_wallet_test
