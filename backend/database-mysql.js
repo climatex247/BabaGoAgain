@@ -22,7 +22,8 @@ const pool = mysql.createPool({
   user: decodeURIComponent(connectionUrl.username),
   password: decodeURIComponent(connectionUrl.password),
   ssl: process.env.MYSQL_SSL === 'false' ? undefined : {
-    rejectUnauthorized: true
+    rejectUnauthorized: true,
+    servername: connectionUrl.hostname
   },
   waitForConnections: true,
   connectionLimit: 10,
