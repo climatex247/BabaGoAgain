@@ -533,14 +533,25 @@ function install(app, ctx) {
       const member=await db.get(`SELECT id,full_name AS name,email,phone,address,state_name AS state,
         lga_name AS localGovernment,ward_name AS ward,polling_unit_id AS pollingUnit,
         status,email_verified AS emailVerified,preferred_language AS preferredLanguage,
-        roles_json AS rolesJson,created_at AS joinedAt,updated_at AS updatedAt,
-        (SELECT media_url FROM bga_member_profile_photos p WHERE p.user_id=users.id LIMIT 1) AS profilePhotoUrl
+        roles_json AS rolesJson,created_at AS joinedAt,updated_at AS updatedAt
         FROM users WHERE id=? LIMIT 1`,[req.params.id]);
       if(!member)return res.status(404).json({success:false,message:'Member not found.'});
       try{member.roles=JSON.parse(member.rolesJson||'[]')}catch{member.roles=[]}
       delete member.rolesJson;
+      // Profile-photo metadata is optional: a missing/older photo table must not
+      // prevent the founder from opening the member's registration information.
+      try {
+        const photo=await db.get('SELECT media_url AS profilePhotoUrl FROM bga_member_profile_photos WHERE user_id=? LIMIT 1',[member.id]);
+        member.profilePhotoUrl=photo?.profilePhotoUrl||null;
+      } catch(photoError) {
+        console.warn('Founder member profile photo lookup skipped:',photoError.code||photoError.message);
+        member.profilePhotoUrl=null;
+      }
       res.json({success:true,data:member});
-    } catch(e){console.error('founder member detail',e);res.status(500).json({success:false,message:'Could not load member information.'});}
+    } catch(e){
+      console.error('Founder member detail failed:',{code:e.code,message:e.message,sqlMessage:e.sqlMessage});
+      res.status(500).json({success:false,message:'Could not load member information.'});
+    }
   });
 
   app.post('/api/presence/heartbeat', async (req,res) => {
