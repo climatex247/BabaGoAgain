@@ -9,7 +9,7 @@ try{
   const d=await r.json();
   if(!r.ok||!d.success)throw Error(d.message||'Could not load member register.');
   const rows=d.data||[];
-  html+=rows.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.phone)+'</td><td>'+esc(m.email)+'</td><td>'+esc(m.state)+'</td><td>'+esc(m.localGovernment)+'</td><td>'+esc(m.ward)+'</td><td>'+esc(m.pollingUnit||'Not provided')+'</td><td>'+esc(m.status==='active'&&Number(m.emailVerified)===1?'Verified':'Pending')+'</td></tr>').join('');
+  html+=rows.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.phone)+'</td><td>'+esc(m.email)+'</td><td>'+esc(m.state)+'</td><td>'+esc(m.localGovernment)+'</td><td>'+esc(m.ward)+'</td><td>'+esc(m.pollingUnit||'Not provided')+'</td><td>'+esc(m.status==='active'&&Number(m.emailVerified)===1?'Verified':'Pending')+'</td><td><button type="button" data-view-member="'+esc(m.id)+'">View</button></td></tr>').join('');
   total+=rows.length;
   if(!d.meta?.hasMore||!rows.length)break;
   offset+=rows.length;
@@ -18,5 +18,18 @@ try{
  $('memberRegisterStatus').textContent='Showing all '+total.toLocaleString()+' registered member(s).';
 }catch(e){$('memberRegisterStatus').textContent=e.message;$('memberRegisterRows').innerHTML='<tr><td colspan="8">Could not load member records.</td></tr>'}
 }
+$('memberRegisterRows').addEventListener('click',async e=>{
+ const button=e.target.closest('[data-view-member]');if(!button)return;
+ button.disabled=true;
+ try{
+  const r=await fetch('/api/founder-dashboard/members/'+encodeURIComponent(button.dataset.viewMember),{credentials:'same-origin'});
+  const d=await r.json();if(!r.ok||!d.success)throw Error(d.message||'Could not load member information.');
+  const m=d.data,fields=[['Full name',m.name],['Email',m.email],['Phone',m.phone],['Address',m.address],['State',m.state],['Local Government',m.localGovernment],['Ward',m.ward],['Polling Unit',m.pollingUnit],['Status',m.status],['Email verified',Number(m.emailVerified)===1?'Yes':'No'],['Preferred language',m.preferredLanguage],['Roles',(m.roles||[]).join(', ')],['Joined',m.joinedAt?new Date(m.joinedAt).toLocaleString():'—']];
+  $('memberDetailContent').innerHTML=fields.map(([label,value])=>'<p><strong>'+esc(label)+':</strong> '+esc(value||'Not provided')+'</p>').join('');
+  $('memberDetailDialog').showModal();
+ }catch(err){$('memberRegisterStatus').textContent=err.message}
+ finally{button.disabled=false}
+});
+$('closeMemberDetail').addEventListener('click',()=>$('memberDetailDialog').close());
 loadMembers();
 load()})();
