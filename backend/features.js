@@ -76,6 +76,7 @@ function install(app, ctx) {
       await db.ready();
       const statements = [
         `CREATE TABLE IF NOT EXISTS bga_conversations (id VARCHAR(191) PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+        `CREATE TABLE IF NOT EXISTS bga_presence (user_id VARCHAR(191) NOT NULL PRIMARY KEY, last_seen VARCHAR(40) NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS bga_friend_requests (id VARCHAR(191) PRIMARY KEY, requester_id VARCHAR(191) NOT NULL, addressee_id VARCHAR(191) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, UNIQUE(requester_id,addressee_id), CHECK(status IN ('pending','accepted','declined')))`,
         `CREATE INDEX IF NOT EXISTS idx_bga_friend_requests_inbox ON bga_friend_requests(addressee_id,status,created_at)`,
         `CREATE TABLE IF NOT EXISTS bga_conversation_members (conversation_id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, joined_at TEXT NOT NULL, PRIMARY KEY(conversation_id,user_id))`,
@@ -479,13 +480,24 @@ function install(app, ctx) {
     } catch(e){console.error('founder member detail',e);res.status(500).json({success:false,message:'Could not load member information.'});}
   });
 
+  app.post('/api/presence/heartbeat', async (req,res) => {
+    try {
+      const me=await user(req,res); if(!me)return;
+      await db.run('INSERT INTO bga_presence (user_id,last_seen) VALUES (?,?) ON DUPLICATE KEY UPDATE last_seen=VALUES(last_seen)',[me.id,date()]);
+      res.json({success:true});
+    } catch(e){console.error('presence heartbeat',e);res.status(500).json({success:false,message:'Could not update online status.'});}
+  });
+
   // Friendship lifecycle: only accepted friends may open or send private conversations.
   app.get('/api/friends', async (req,res) => {
     try { const me=await user(req,res); if(!me)return;
-      const rows=await db.all(`SELECT u.id,u.full_name AS name,fr.updated_at AS since
+      const rows=await db.all(`SELECT u.id,u.full_name AS name,fr.updated_at AS since,
+        CASE WHEN p.last_seen >= DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 90 SECOND,'%Y-%m-%dT%H:%i:%s') THEN 1 ELSE 0 END AS isOnline,
+        p.last_seen AS lastSeen
         FROM bga_friend_requests fr JOIN users u ON u.id=CASE WHEN fr.requester_id=? THEN fr.addressee_id ELSE fr.requester_id END
+        LEFT JOIN bga_presence p ON p.user_id COLLATE utf8mb4_unicode_ci=u.id COLLATE utf8mb4_unicode_ci
         WHERE (fr.requester_id=? OR fr.addressee_id=?) AND fr.status='accepted'
-        ORDER BY u.full_name`,[me.id,me.id,me.id]);
+        ORDER BY (CASE WHEN p.last_seen >= DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 90 SECOND,'%Y-%m-%dT%H:%i:%s') THEN 1 ELSE 0 END) DESC,u.full_name`,[me.id,me.id,me.id]);
       res.json({success:true,data:rows});
     } catch(e){console.error('friends list',e);res.status(500).json({success:false,message:'Could not load friends.'});}
   });
