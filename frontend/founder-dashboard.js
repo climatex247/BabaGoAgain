@@ -24,8 +24,8 @@ $('memberRegisterRows').addEventListener('click',async e=>{
  try{
   const r=await fetch('/api/founder-dashboard/members/'+encodeURIComponent(button.dataset.viewMember),{credentials:'same-origin'});
   const d=await r.json();if(!r.ok||!d.success)throw Error(d.message||'Could not load member information.');
-  const m=d.data,fields=[['Full name',m.name],['Email',m.email],['Phone',m.phone],['Address',m.address],['State',m.state],['Local Government',m.localGovernment],['Ward',m.ward],['Polling Unit',m.pollingUnit],['Status',m.status],['Email verified',Number(m.emailVerified)===1?'Yes':'No'],['Preferred language',m.preferredLanguage],['Roles',(m.roles||[]).join(', ')],['Joined',m.joinedAt?new Date(m.joinedAt).toLocaleString():'—']];
-  $('memberDetailContent').innerHTML=fields.map(([label,value])=>'<p><strong>'+esc(label)+':</strong> '+esc(value||'Not provided')+'</p>').join('');
+  const m=d.data;if(m.profilePhotoUrl){$('memberDetailContent').innerHTML='<img src="'+esc(m.profilePhotoUrl)+'" alt="Member profile photo" style="width:110px;height:110px;object-fit:cover;border-radius:50%">';}else{$('memberDetailContent').innerHTML='';}const fields=[['Full name',m.name],['Email',m.email],['Phone',m.phone],['Address',m.address],['State',m.state],['Local Government',m.localGovernment],['Ward',m.ward],['Polling Unit',m.pollingUnit],['Status',m.status],['Email verified',Number(m.emailVerified)===1?'Yes':'No'],['Preferred language',m.preferredLanguage],['Roles',(m.roles||[]).join(', ')],['Joined',m.joinedAt?new Date(m.joinedAt).toLocaleString():'—']];
+  $('memberDetailContent').innerHTML+=fields.map(([label,value])=>'<p><strong>'+esc(label)+':</strong> '+esc(value||'Not provided')+'</p>').join('');
   $('memberDetailDialog').showModal();
  }catch(err){$('memberRegisterStatus').textContent=err.message}
  finally{button.disabled=false}
