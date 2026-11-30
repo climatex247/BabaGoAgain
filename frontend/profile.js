@@ -31,6 +31,8 @@ async function api(url, options = {}) {
 async function loadProfile() {
   try {
     const { data: p } = await api('/api/member-profile');
+    const avatar=document.getElementById('profilePhotoPreview');
+    if(avatar){if(p.profilePhotoUrl){avatar.src=p.profilePhotoUrl;avatar.hidden=false;}else{avatar.removeAttribute('src');avatar.hidden=true;}}
     ['name', 'phone', 'address', 'preferredLanguage'].forEach(key => {
       document.getElementById(key).value =
         p[key] || (key === 'preferredLanguage' ? 'English' : '');
@@ -69,4 +71,23 @@ form.addEventListener('submit', async event => {
   }
 });
 
+const photoInput=document.getElementById('profilePhotoFile');
+if(photoInput)photoInput.addEventListener('change',async()=>{
+ const file=photoInput.files&&photoInput.files[0];if(!file)return;
+ const status=document.getElementById('photoUploadStatus');
+ const allowed=['image/jpeg','image/png','image/webp'];
+ if(!allowed.includes(file.type)){status.textContent='Choose a JPG, PNG or WebP image.';photoInput.value='';return;}
+ if(file.size>5*1024*1024){status.textContent='The photo must be 5 MB or smaller.';photoInput.value='';return;}
+ const button=document.getElementById('uploadProfilePhoto');button.disabled=true;status.textContent='Preparing secure upload…';
+ try{
+  const auth=await api('/api/profile-photo/upload-auth',{method:'POST',body:JSON.stringify({mimeType:file.type})});
+  const form=new FormData();form.append('file',file,file.name);
+  const uploadedResponse=await fetch('/api/profile-photo/upload-file',{method:'POST',credentials:'same-origin',headers:{'X-BGA-Upload-Token':auth.data.token},body:form});
+  const uploaded=await uploadedResponse.json();if(!uploadedResponse.ok||!uploaded.success||!uploaded.id)throw Error(uploaded.message||'Image upload failed.');
+  status.textContent='Verifying and saving profile photo…';
+  const done=await api('/api/profile-photo/upload-complete',{method:'POST',body:JSON.stringify({token:auth.data.token,fileId:uploaded.id})});
+  const img=document.getElementById('profilePhotoPreview');img.src=done.data.photoUrl;img.hidden=false;status.textContent=done.message||'Profile photo updated.';
+ }catch(error){status.textContent=error.message||'Could not update profile photo.';}
+ finally{button.disabled=false;photoInput.value='';}
+});
 loadProfile();
