@@ -13,6 +13,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentUserId; try { const me=await api('/api/auth/me'); currentUserId=String(me.user.id ?? me.user.userId ?? ''); $('welcomeText').textContent=`Welcome, ${me.user.name}. Share updates and take part in community activities.`; }
   catch(e){ message(e.message); return; }
   $('logoutButton').addEventListener('click', async()=>{try{await api('/api/auth/logout',{method:'POST'});location.href='/login';}catch(e){message(e.message);}});
+  async function sendPresenceHeartbeat(){try{await api('/api/presence/heartbeat',{method:'POST',body:'{}'});}catch(e){}}
+  await sendPresenceHeartbeat();
+  setInterval(()=>{if(!document.hidden)sendPresenceHeartbeat();},30000);
+
 
 
   async function deleteCommunityPost(id) {
