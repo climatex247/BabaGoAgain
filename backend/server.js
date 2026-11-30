@@ -65,7 +65,8 @@ app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
-      frameSrc: ["'self'", "https://media.publit.io", "https://*.publit.io"]
+      frameSrc: ["'self'", "https://media.publit.io", "https://*.publit.io"],
+      imgSrc: ["'self'", "data:", "blob:", "https://media.publit.io", "https://*.publit.io"]
     }
   }
 }));
