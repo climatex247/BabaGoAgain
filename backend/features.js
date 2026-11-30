@@ -89,6 +89,8 @@ function install(app, ctx) {
         `CREATE TABLE IF NOT EXISTS bga_follows (follower_id VARCHAR(191) NOT NULL, profile_id VARCHAR(191) NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(follower_id,profile_id))`,
         `CREATE TABLE IF NOT EXISTS bga_media_posts (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, media_type VARCHAR(20) NOT NULL CONSTRAINT chk_bga_media_posts_type CHECK(media_type IN ('audio','video','image')), title TEXT NOT NULL, description VARCHAR(1500) NOT NULL DEFAULT '', media_url TEXT NOT NULL, publitio_file_id VARCHAR(191), mime_type VARCHAR(100) NOT NULL, bytes BIGINT NOT NULL, moderation_status VARCHAR(20) NOT NULL DEFAULT 'pending', reviewed_by VARCHAR(191), reviewed_at VARCHAR(40), created_at VARCHAR(40) NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS bga_media_upload_intents (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, media_type TEXT NOT NULL, title TEXT NOT NULL, description VARCHAR(1500) NOT NULL DEFAULT '', mime_type TEXT NOT NULL, expires_at TEXT NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)`,
+        `CREATE TABLE IF NOT EXISTS bga_media_likes (media_id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, created_at VARCHAR(40) NOT NULL, PRIMARY KEY(media_id,user_id))`,
+        `CREATE TABLE IF NOT EXISTS bga_media_comments (id VARCHAR(191) PRIMARY KEY, media_id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, body VARCHAR(1000) NOT NULL, created_at VARCHAR(40) NOT NULL)`,
         `CREATE INDEX IF NOT EXISTS idx_bga_media_created ON bga_media_posts(media_type,created_at)`,
         `CREATE TABLE IF NOT EXISTS bga_admin_roles (user_id VARCHAR(191) NOT NULL, role VARCHAR(50) NOT NULL, granted_by VARCHAR(191), granted_at TEXT NOT NULL, PRIMARY KEY(user_id,role))`,
         `CREATE TABLE IF NOT EXISTS bga_admin_audit (id VARCHAR(191) PRIMARY KEY, actor_id VARCHAR(191) NOT NULL, action VARCHAR(100) NOT NULL, target_id VARCHAR(191), details VARCHAR(2000) NOT NULL DEFAULT '', created_at VARCHAR(40) NOT NULL)`,
@@ -781,6 +783,37 @@ app.get('/api/public-profiles', async (req,res) => {
   app.post('/api/public-profiles/:id/follow', async (req,res) => {try{const me=await user(req,res);if(!me)return;const profile=await db.get('SELECT id,user_id FROM bga_public_profiles WHERE id=?',[req.params.id]);if(!profile)return res.status(404).json({success:false,message:'Profile not found.'});if(profile.user_id===me.id)return res.status(400).json({success:false,message:'You cannot follow your own profile.'});const existing=await db.get('SELECT 1 AS ok FROM bga_follows WHERE follower_id=? AND profile_id=?',[me.id,profile.id]);if(existing){await db.run('DELETE FROM bga_follows WHERE follower_id=? AND profile_id=?',[me.id,profile.id]);return res.json({success:true,following:false});}await db.run('INSERT INTO bga_follows (follower_id,profile_id,created_at) VALUES (?,?,?)',[me.id,profile.id,date()]);res.json({success:true,following:true});}catch(e){console.error('follow',e);res.status(500).json({success:false,message:'Could not update follow status.'});}});
 
   app.get('/api/media', async (req,res) => {try{await ensureSchema();const type=safe(req.query.type,10);if(type&&!['audio','video','image'].includes(type))return res.status(400).json({success:false,message:'Media type must be audio, video or image.'});const rows=await db.all(`SELECT m.id,m.media_type AS mediaType,m.title,m.description,m.media_url AS mediaUrl,m.publitio_file_id AS publitioFileId,m.mime_type AS mimeType,m.bytes,m.created_at AS createdAt,u.full_name AS authorName FROM bga_media_posts m JOIN users u ON u.id=m.user_id WHERE m.moderation_status='approved' ${type?'AND m.media_type=?':''} ORDER BY m.created_at DESC LIMIT 100`,type?[type]:[]);for(const item of rows){try{await ensurePublitioPublic(item.mediaUrl,item.publitioFileId);}catch(err){console.error('Approved Publitio media publish check failed:',item.id,err.message);}}res.json({success:true,data:rows});}catch(e){console.error('media list',e);res.status(500).json({success:false,message:'Could not load media.'});}});
+
+  // Likes and comments for approved audio, video and image posts.
+  app.get('/api/media/:id/social', async (req,res) => {
+    try { const me=await user(req,res); if(!me)return; await ensureSchema();
+      const media=await db.get("SELECT id FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
+      if(!media)return res.status(404).json({success:false,message:'Media not found.'});
+      const counts=await db.get("SELECT (SELECT COUNT(*) FROM bga_media_likes WHERE media_id=?) AS likesCount,(SELECT COUNT(*) FROM bga_media_comments WHERE media_id=?) AS commentsCount,(SELECT COUNT(*) FROM bga_media_likes WHERE media_id=? AND user_id=?) AS likedByMe",[media.id,media.id,media.id,me.id]);
+      const comments=await db.all("SELECT c.id,c.body,c.created_at AS createdAt,u.full_name AS authorName FROM bga_media_comments c JOIN users u ON u.id=c.user_id WHERE c.media_id=? ORDER BY c.created_at DESC LIMIT 30",[media.id]);
+      res.json({success:true,data:{...counts,likedByMe:Number(counts.likedByMe)>0,comments}});
+    } catch(e){console.error('media social load',e);res.status(500).json({success:false,message:'Could not load media interactions.'});}
+  });
+  app.post('/api/media/:id/like', async (req,res) => {
+    try { const me=await user(req,res); if(!me)return; await ensureSchema();
+      const media=await db.get("SELECT id FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
+      if(!media)return res.status(404).json({success:false,message:'Media not found.'});
+      const prior=await db.get("SELECT media_id FROM bga_media_likes WHERE media_id=? AND user_id=?",[media.id,me.id]);
+      if(prior)await db.run("DELETE FROM bga_media_likes WHERE media_id=? AND user_id=?",[media.id,me.id]);
+      else await db.run("INSERT INTO bga_media_likes (media_id,user_id,created_at) VALUES (?,?,?)",[media.id,me.id,date()]);
+      const total=await db.get("SELECT COUNT(*) AS total FROM bga_media_likes WHERE media_id=?",[media.id]);
+      res.json({success:true,data:{liked:!prior,likesCount:Number(total.total||0)}});
+    } catch(e){console.error('media like',e);res.status(500).json({success:false,message:'Could not update like.'});}
+  });
+  app.post('/api/media/:id/comments', async (req,res) => {
+    try { const me=await user(req,res); if(!me)return; await ensureSchema();
+      const media=await db.get("SELECT id FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
+      if(!media)return res.status(404).json({success:false,message:'Media not found.'});
+      const body=safe(req.body.body,1000); if(!body)return res.status(400).json({success:false,message:'Write a comment first.'});
+      await db.run("INSERT INTO bga_media_comments (id,media_id,user_id,body,created_at) VALUES (?,?,?,?,?)",[id(),media.id,me.id,body,date()]);
+      res.status(201).json({success:true,message:'Comment posted.'});
+    } catch(e){console.error('media comment',e);res.status(500).json({success:false,message:'Could not post comment.'});}
+  });
 
   // Founder/moderator queue: uploaded media remains private until approved.
   app.get('/api/admin-center/media', async (req,res) => {
