@@ -77,6 +77,8 @@ function install(app, ctx) {
       const statements = [
         `CREATE TABLE IF NOT EXISTS bga_conversations (id VARCHAR(191) PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS bga_presence (user_id VARCHAR(191) NOT NULL PRIMARY KEY, last_seen VARCHAR(40) NOT NULL)`,
+        `CREATE TABLE IF NOT EXISTS bga_profile_photo_intents (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, mime_type VARCHAR(100) NOT NULL, expires_at VARCHAR(40) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending')`,
+        `CREATE TABLE IF NOT EXISTS bga_member_profile_photos (user_id VARCHAR(191) NOT NULL PRIMARY KEY, media_url TEXT NOT NULL, publitio_file_id VARCHAR(191) NOT NULL, updated_at VARCHAR(40) NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS bga_friend_requests (id VARCHAR(191) PRIMARY KEY, requester_id VARCHAR(191) NOT NULL, addressee_id VARCHAR(191) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, UNIQUE(requester_id,addressee_id), CHECK(status IN ('pending','accepted','declined')))`,
         `CREATE INDEX IF NOT EXISTS idx_bga_friend_requests_inbox ON bga_friend_requests(addressee_id,status,created_at)`,
         `CREATE TABLE IF NOT EXISTS bga_conversation_members (conversation_id VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, joined_at TEXT NOT NULL, PRIMARY KEY(conversation_id,user_id))`,
@@ -431,6 +433,63 @@ function install(app, ctx) {
       console.error('member profile update', e);
       res.status(500).json({success:false,message:'Could not update your profile.'});
     }
+  });
+
+  app.post('/api/profile-photo/upload-auth', async (req,res) => {
+    try {
+      const me=await user(req,res);if(!me)return;await ensureSchema();
+      const mime=safe(req.body.mimeType,60).split(';')[0].toLowerCase();
+      const allowed={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+      if(!allowed[mime])return res.status(415).json({success:false,message:'Choose a JPG, PNG or WebP profile photo.'});
+      if(!process.env.PUBLITIO_API_KEY||!process.env.PUBLITIO_API_SECRET)return res.status(503).json({success:false,message:'Profile photo storage is not configured.'});
+      const token=crypto.randomUUID(),expires=new Date(Date.now()+15*60*1000).toISOString();
+      await db.run("INSERT INTO bga_profile_photo_intents (id,user_id,mime_type,expires_at,status) VALUES (?,?,?,?,'pending')",[token,me.id,mime,expires]);
+      res.json({success:true,data:{token,maxBytes:5*1024*1024}});
+    }catch(e){console.error('profile photo auth',e);res.status(500).json({success:false,message:'Could not prepare profile photo upload.'});}
+  });
+
+  app.post('/api/profile-photo/upload-file', async (req,res) => {
+    try {
+      const me=await user(req,res);if(!me)return;await ensureSchema();
+      const token=safe(req.headers['x-bga-upload-token'],80);
+      const intent=await db.get("SELECT * FROM bga_profile_photo_intents WHERE id=? AND user_id=? AND status='pending' AND expires_at>?",[token,me.id,date()]);
+      if(!intent)return res.status(410).json({success:false,message:'Profile photo upload expired. Please choose the image again.'});
+      const contentType=String(req.headers['content-type']||'');
+      if(!/^multipart\/form-data\s*;\s*boundary=/i.test(contentType))return res.status(415).json({success:false,message:'Upload must use multipart form data.'});
+      const length=Number(req.headers['content-length']||0);if(length>6*1024*1024)return res.status(413).json({success:false,message:'Profile photo must be 5 MB or smaller.'});
+      const auth=publitioSignature(),url='https://api.publit.io/v1/files/create?'+new URLSearchParams(auth).toString();
+      let received=0;
+      const limited=req.pipe(new Transform({transform(chunk,encoding,callback){received+=chunk.length;if(received>6*1024*1024)return callback(new Error('Upload exceeds the allowed size.'));callback(null,chunk);}}));
+      const headers={'Content-Type':contentType,'Accept':'application/json'};if(length>0)headers['Content-Length']=String(length);
+      const upstream=await fetch(url,{method:'POST',headers,body:limited,duplex:'half'});
+      const raw=await upstream.text();let payload;try{payload=JSON.parse(raw)}catch{payload={success:false,message:'Publitio returned an unreadable response.'};}
+      res.status(upstream.status).json(payload);
+    }catch(e){console.error('profile photo upload',e.message);if(!res.headersSent)res.status(502).json({success:false,message:'Could not upload profile photo. Please try again.'});}
+  });
+
+  app.post('/api/profile-photo/upload-complete', async (req,res) => {
+    try {
+      const me=await user(req,res);if(!me)return;await ensureSchema();
+      const token=safe(req.body.token,80),fileId=safe(req.body.fileId,100);
+      const intent=await db.get("SELECT * FROM bga_profile_photo_intents WHERE id=? AND user_id=? AND status='pending' AND expires_at>?",[token,me.id,date()]);
+      if(!intent||!fileId)return res.status(410).json({success:false,message:'Profile photo upload expired or incomplete.'});
+      const auth=publitioSignature();
+      const response=await fetch('https://api.publit.io/v1/files/show/'+encodeURIComponent(fileId)+'?'+new URLSearchParams(auth).toString(),{headers:{Accept:'application/json'}});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok||payload.success!==true)throw new Error('Publitio could not verify this profile photo.');
+      const asset=payload.message&&typeof payload.message==='object'?{...payload,...payload.message}:payload;
+      const url=safe(asset.url_preview||asset.url,1000),ext=String(asset.extension||'').toLowerCase().replace(/^\./,'');
+      const allowed={'image/jpeg':['jpg','jpeg'],'image/png':['png'],'image/webp':['webp']};
+      let parsed;try{parsed=new URL(url)}catch{}
+      if(String(asset.id)!==fileId||!allowed[intent.mime_type]?.includes(ext)||!Number.isFinite(Number(asset.size))||Number(asset.size)<=0||Number(asset.size)>5*1024*1024||!parsed||parsed.protocol!=='https:'||!(parsed.hostname==='publit.io'||parsed.hostname.endsWith('.publit.io')))return res.status(400).json({success:false,message:'The uploaded image did not pass verification. Please choose another image.'});
+      const params=new URLSearchParams({...publitioSignature(),privacy:'1'});
+      const published=await fetch('https://api.publit.io/v1/files/update/'+encodeURIComponent(fileId)+'?'+params.toString(),{method:'PUT',headers:{Accept:'application/json'}});
+      const publishedData=await published.json().catch(()=>({}));
+      if(!published.ok||publishedData.success!==true)throw new Error('Publitio could not publish your profile photo.');
+      await db.run('INSERT INTO bga_member_profile_photos (user_id,media_url,publitio_file_id,updated_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE media_url=VALUES(media_url),publitio_file_id=VALUES(publitio_file_id),updated_at=VALUES(updated_at)',[me.id,url,fileId,date()]);
+      await db.run("UPDATE bga_profile_photo_intents SET status='completed' WHERE id=? AND user_id=?",[token,me.id]);
+      res.json({success:true,message:'Profile photo updated.',data:{photoUrl:url}});
+    }catch(e){console.error('profile photo complete',e.message);res.status(500).json({success:false,message:e.message||'Could not save profile photo.'});}
   });
 
   app.get('/api/members/search', async (req,res) => {try{const me=await user(req,res);if(!me)return;const q=safe(req.query.q,80);if(q.length<2)return res.json({success:true,data:[]});const rows=await db.all("SELECT id,full_name AS name FROM users WHERE id<>? AND status='active' AND email_verified=1 AND full_name LIKE ? ORDER BY full_name LIMIT 20",[me.id,'%'+q.replace(/[%_\\]/g,'')+'%']);res.json({success:true,data:rows});}catch(e){res.status(500).json({success:false,message:'Could not search members.'});}});
