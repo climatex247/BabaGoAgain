@@ -453,13 +453,12 @@ function install(app, ctx) {
       const me=await requireRole(req,res,[]); if(!me)return;
       const memberRoles=await roles(me.id);
       if(!memberRoles.includes('founder'))return res.status(403).json({success:false,message:'Founder access is required.'});
-      const q=safe(req.query.q,100).replace(/[\\\\%_]/g,'');
+      const limit=Math.min(250,Math.max(1,Number.parseInt(req.query.limit,10)||250));
+      const offset=Math.min(1000000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
       const rows=await db.all(`SELECT id,full_name AS name,phone,email,state_name AS state,lga_name AS localGovernment,
         ward_name AS ward,polling_unit_id AS pollingUnit,status,email_verified AS emailVerified,created_at AS joinedAt
-        FROM users WHERE (?='' OR full_name LIKE ? OR phone LIKE ? OR email LIKE ? OR state_name LIKE ? OR lga_name LIKE ? OR ward_name LIKE ? OR polling_unit_id LIKE ?)
-        ORDER BY created_at DESC LIMIT 250`,
-        [q,'%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%']);
-      res.json({success:true,data:rows});
+        FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?`,[limit,offset]);
+      res.json({success:true,data:rows,meta:{limit,offset,hasMore:rows.length===limit}});
     } catch(e) { console.error('founder member registry',e); res.status(500).json({success:false,message:'Could not load member register.'}); }
   });
 
