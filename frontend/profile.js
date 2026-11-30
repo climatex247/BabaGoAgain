@@ -81,7 +81,7 @@ if(photoInput)photoInput.addEventListener('change',async()=>{
  const button=document.getElementById('uploadProfilePhoto');button.disabled=true;status.textContent='Preparing secure upload…';
  try{
   const auth=await api('/api/profile-photo/upload-auth',{method:'POST',body:JSON.stringify({mimeType:file.type})});
-  const form=new FormData();form.append('file',file,file.name);
+  const form=new FormData();form.append('file',file,file.name);form.append('title','BabaGoAgain member profile photo');form.append('description','Member profile photo');form.append('privacy','1');form.append('option_download','1');
   const uploadedResponse=await fetch('/api/profile-photo/upload-file',{method:'POST',credentials:'same-origin',headers:{'X-BGA-Upload-Token':auth.data.token},body:form});
   const uploaded=await uploadedResponse.json();if(!uploadedResponse.ok||!uploaded.success||!uploaded.id)throw Error(uploaded.message||'Image upload failed.');
   status.textContent='Verifying and saving profile photo…';
