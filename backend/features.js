@@ -790,7 +790,7 @@ app.get('/api/public-profiles', async (req,res) => {
       const media=await db.get("SELECT id FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
       if(!media)return res.status(404).json({success:false,message:'Media not found.'});
       const counts=await db.get("SELECT (SELECT COUNT(*) FROM bga_media_likes WHERE media_id=?) AS likesCount,(SELECT COUNT(*) FROM bga_media_comments WHERE media_id=?) AS commentsCount,(SELECT COUNT(*) FROM bga_media_likes WHERE media_id=? AND user_id=?) AS likedByMe",[media.id,media.id,media.id,me.id]);
-      const comments=await db.all("SELECT c.id,c.body,c.created_at AS createdAt,u.full_name AS authorName FROM bga_media_comments c JOIN users u ON u.id=c.user_id WHERE c.media_id=? ORDER BY c.created_at DESC LIMIT 30",[media.id]);
+      const comments=await db.all("SELECT c.id,c.body,c.created_at AS createdAt,u.full_name AS authorName FROM bga_media_comments c JOIN users u ON u.id COLLATE utf8mb4_unicode_ci=c.user_id COLLATE utf8mb4_unicode_ci WHERE c.media_id COLLATE utf8mb4_unicode_ci=CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY c.created_at DESC LIMIT 30",[media.id]);
       res.json({success:true,data:{...counts,likedByMe:Number(counts.likedByMe)>0,comments}});
     } catch(e){console.error('media social load',e);res.status(500).json({success:false,message:'Could not load media interactions.'});}
   });
