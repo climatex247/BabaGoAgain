@@ -378,6 +378,7 @@ function install(app, ctx) {
     try {
       const me = await user(req, res);
       if (!me) return;
+      await ensureSchema();
       const row = await db.get(
         `SELECT id, full_name AS name, phone, email, address,
         preferred_language AS preferredLanguage,
@@ -390,6 +391,8 @@ function install(app, ctx) {
       if (!row) return res.status(403).json({
         success:false, message:'An active, verified account is required.'
       });
+      const photo=await db.get('SELECT media_url AS profilePhotoUrl FROM bga_member_profile_photos WHERE user_id=?',[me.id]);
+      row.profilePhotoUrl=photo?.profilePhotoUrl||'';
       try { row.roles = JSON.parse(row.rolesJson || '[]'); }
       catch { row.roles = []; }
       delete row.rolesJson;
@@ -530,7 +533,8 @@ function install(app, ctx) {
       const member=await db.get(`SELECT id,full_name AS name,email,phone,address,state_name AS state,
         lga_name AS localGovernment,ward_name AS ward,polling_unit_id AS pollingUnit,
         status,email_verified AS emailVerified,preferred_language AS preferredLanguage,
-        roles_json AS rolesJson,created_at AS joinedAt,updated_at AS updatedAt
+        roles_json AS rolesJson,created_at AS joinedAt,updated_at AS updatedAt,
+        (SELECT media_url FROM bga_member_profile_photos p WHERE p.user_id=users.id LIMIT 1) AS profilePhotoUrl
         FROM users WHERE id=? LIMIT 1`,[req.params.id]);
       if(!member)return res.status(404).json({success:false,message:'Member not found.'});
       try{member.roles=JSON.parse(member.rolesJson||'[]')}catch{member.roles=[]}
