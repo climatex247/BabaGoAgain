@@ -10,6 +10,7 @@ const { pipeline } = require('stream/promises');
 const CATEGORIES = ['influencer', 'musician', 'politician', 'community_leader', 'religious_leader'];
 const ADMIN_ROLES = ['profile_verification', 'community_moderator', 'media_moderator', 'member_support', 'wallet_admin'];
 const MAX_MEDIA_BYTES = 500 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 function safe(value, max = 500) { return String(value == null ? '' : value).trim().slice(0, max); }
 function id() { return crypto.randomUUID(); }
@@ -17,7 +18,11 @@ function date() { return new Date().toISOString(); }
 function escapedLike(value) { return String(value).replace(/[\\%_]/g, '\\$&'); }
 
 function validMedia(buffer, mime) {
-  if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > MAX_MEDIA_BYTES) return false;
+  if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > (String(mime).startsWith('image/') ? MAX_IMAGE_BYTES : MAX_MEDIA_BYTES)) return false;
+  if (mime === 'image/jpeg') return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (mime === 'image/png') return buffer.length > 8 && buffer.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+  if (mime === 'image/gif') return buffer.length > 6 && ['GIF87a','GIF89a'].includes(buffer.subarray(0,6).toString());
+  if (mime === 'image/webp') return buffer.length > 12 && buffer.subarray(0,4).toString() === 'RIFF' && buffer.subarray(8,12).toString() === 'WEBP';
   if (mime === 'audio/mpeg') return (buffer.length > 3 && buffer.subarray(0,3).toString() === 'ID3') || (buffer.length > 1 && buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0);
   if (mime === 'audio/wav' || mime === 'audio/x-wav') return buffer.length > 12 && buffer.subarray(0,4).toString() === 'RIFF' && buffer.subarray(8,12).toString() === 'WAVE';
   if (mime === 'audio/ogg') return buffer.length > 4 && buffer.subarray(0,4).toString() === 'OggS';
@@ -41,9 +46,9 @@ function install(app, ctx) {
   async function ensurePublitioPublic(mediaUrl, publitioFileId) {
     let parsed;
     try { parsed = new URL(String(mediaUrl || '')); }
-    catch { throw new Error('Stored Publitio video URL is invalid.'); }
+    catch { throw new Error('Stored Publitio media URL is invalid.'); }
     if (parsed.protocol !== 'https:' || !(parsed.hostname === 'publit.io' || parsed.hostname.endsWith('.publit.io'))) {
-      throw new Error('Stored video is not hosted by Publitio.');
+      throw new Error('Stored media is not hosted by Publitio.');
     }
     const fileId = String(publitioFileId || '').trim();
     if (!fileId || !/^[A-Za-z0-9_-]{6,191}$/.test(fileId)) {
@@ -60,7 +65,7 @@ function install(app, ctx) {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || payload.success !== true) {
       const apiMessage = payload?.error?.message || payload?.message || '';
-      throw new Error('Publitio could not publish this approved video (HTTP ' + response.status + ')' + (apiMessage ? ': ' + String(apiMessage).slice(0,180) : '.'));
+      throw new Error('Publitio could not publish this approved media (HTTP ' + response.status + ')' + (apiMessage ? ': ' + String(apiMessage).slice(0,180) : '.'));
     }
     publitioPublicReady.add(fileId);
   }
@@ -82,7 +87,7 @@ function install(app, ctx) {
         `CREATE TABLE IF NOT EXISTS bga_profile_applications (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, category TEXT NOT NULL, display_name TEXT NOT NULL, biography TEXT NOT NULL, evidence_url VARCHAR(1000) NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')), reviewed_by VARCHAR(191), reviewed_at TEXT, review_note VARCHAR(1000) NOT NULL DEFAULT '', created_at TEXT NOT NULL, UNIQUE(user_id))`,
         `CREATE TABLE IF NOT EXISTS bga_public_profiles (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL UNIQUE, category TEXT NOT NULL, display_name TEXT NOT NULL, biography TEXT NOT NULL, evidence_url VARCHAR(1000) NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS bga_follows (follower_id VARCHAR(191) NOT NULL, profile_id VARCHAR(191) NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(follower_id,profile_id))`,
-        `CREATE TABLE IF NOT EXISTS bga_media_posts (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, media_type VARCHAR(20) NOT NULL CHECK(media_type IN ('audio','video')), title TEXT NOT NULL, description VARCHAR(1500) NOT NULL DEFAULT '', media_url TEXT NOT NULL, publitio_file_id VARCHAR(191), mime_type VARCHAR(100) NOT NULL, bytes BIGINT NOT NULL, moderation_status VARCHAR(20) NOT NULL DEFAULT 'pending', reviewed_by VARCHAR(191), reviewed_at VARCHAR(40), created_at VARCHAR(40) NOT NULL)`,
+        `CREATE TABLE IF NOT EXISTS bga_media_posts (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, media_type VARCHAR(20) NOT NULL CONSTRAINT chk_bga_media_posts_type CHECK(media_type IN ('audio','video','image')), title TEXT NOT NULL, description VARCHAR(1500) NOT NULL DEFAULT '', media_url TEXT NOT NULL, publitio_file_id VARCHAR(191), mime_type VARCHAR(100) NOT NULL, bytes BIGINT NOT NULL, moderation_status VARCHAR(20) NOT NULL DEFAULT 'pending', reviewed_by VARCHAR(191), reviewed_at VARCHAR(40), created_at VARCHAR(40) NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS bga_media_upload_intents (id VARCHAR(191) PRIMARY KEY, user_id VARCHAR(191) NOT NULL, media_type TEXT NOT NULL, title TEXT NOT NULL, description VARCHAR(1500) NOT NULL DEFAULT '', mime_type TEXT NOT NULL, expires_at TEXT NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)`,
         `CREATE INDEX IF NOT EXISTS idx_bga_media_created ON bga_media_posts(media_type,created_at)`,
         `CREATE TABLE IF NOT EXISTS bga_admin_roles (user_id VARCHAR(191) NOT NULL, role VARCHAR(50) NOT NULL, granted_by VARCHAR(191), granted_at TEXT NOT NULL, PRIMARY KEY(user_id,role))`,
@@ -194,6 +199,17 @@ function install(app, ctx) {
       for (const check of friendChecks) {
         if (!/^[A-Za-z0-9_]+$/.test(String(check.CONSTRAINT_NAME || ''))) throw new Error('Unexpected friend-request check constraint name.');
         await db.run('ALTER TABLE bga_friend_requests DROP CHECK \`' + check.CONSTRAINT_NAME + '\`');
+      }
+      // Expand the media type CHECK constraint in place; existing audio/video rows are preserved.
+      const mediaChecks = await db.all(
+        "SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='bga_media_posts' AND CONSTRAINT_TYPE='CHECK'"
+      );
+      if (!mediaChecks.some(check => check.CONSTRAINT_NAME === 'chk_bga_media_posts_type')) {
+        for (const check of mediaChecks) {
+          if (!/^[A-Za-z0-9_]+$/.test(String(check.CONSTRAINT_NAME || ''))) throw new Error('Unexpected media check constraint name.');
+          await db.run('ALTER TABLE bga_media_posts DROP CHECK \\`' + check.CONSTRAINT_NAME + '\\`');
+        }
+        await db.run("ALTER TABLE bga_media_posts ADD CONSTRAINT chk_bga_media_posts_type CHECK(media_type IN ('audio','video','image'))");
       }
       const idCharset = userIdColumn.CHARACTER_SET_NAME;
       const idCollation = userIdColumn.COLLATION_NAME;
@@ -736,7 +752,7 @@ app.get('/api/public-profiles', async (req,res) => {
   app.get('/api/public-profiles/mine', async (req,res) => {try{const me=await user(req,res);if(!me)return;const profile=await db.get('SELECT id,category,display_name AS displayName,biography,evidence_url AS officialLink,verified FROM bga_public_profiles WHERE user_id=?',[me.id]);const application=await db.get('SELECT status,review_note AS reviewNote,created_at AS createdAt FROM bga_profile_applications WHERE user_id=?',[me.id]);res.json({success:true,data:{profile,application}});}catch(e){res.status(500).json({success:false,message:'Could not load your profile status.'});}});
   app.post('/api/public-profiles/:id/follow', async (req,res) => {try{const me=await user(req,res);if(!me)return;const profile=await db.get('SELECT id,user_id FROM bga_public_profiles WHERE id=?',[req.params.id]);if(!profile)return res.status(404).json({success:false,message:'Profile not found.'});if(profile.user_id===me.id)return res.status(400).json({success:false,message:'You cannot follow your own profile.'});const existing=await db.get('SELECT 1 AS ok FROM bga_follows WHERE follower_id=? AND profile_id=?',[me.id,profile.id]);if(existing){await db.run('DELETE FROM bga_follows WHERE follower_id=? AND profile_id=?',[me.id,profile.id]);return res.json({success:true,following:false});}await db.run('INSERT INTO bga_follows (follower_id,profile_id,created_at) VALUES (?,?,?)',[me.id,profile.id,date()]);res.json({success:true,following:true});}catch(e){console.error('follow',e);res.status(500).json({success:false,message:'Could not update follow status.'});}});
 
-  app.get('/api/media', async (req,res) => {try{await ensureSchema();const type=safe(req.query.type,10);if(type&&!['audio','video'].includes(type))return res.status(400).json({success:false,message:'Media type must be audio or video.'});const rows=await db.all(`SELECT m.id,m.media_type AS mediaType,m.title,m.description,m.media_url AS mediaUrl,m.publitio_file_id AS publitioFileId,m.mime_type AS mimeType,m.bytes,m.created_at AS createdAt,u.full_name AS authorName FROM bga_media_posts m JOIN users u ON u.id=m.user_id WHERE m.moderation_status='approved' ${type?'AND m.media_type=?':''} ORDER BY m.created_at DESC LIMIT 100`,type?[type]:[]);for(const item of rows){if(item.mediaType==='video'){try{await ensurePublitioPublic(item.mediaUrl,item.publitioFileId);}catch(err){console.error('Approved Publitio video publish check failed:',item.id,err.message);}}}res.json({success:true,data:rows});}catch(e){console.error('media list',e);res.status(500).json({success:false,message:'Could not load media.'});}});
+  app.get('/api/media', async (req,res) => {try{await ensureSchema();const type=safe(req.query.type,10);if(type&&!['audio','video','image'].includes(type))return res.status(400).json({success:false,message:'Media type must be audio, video or image.'});const rows=await db.all(`SELECT m.id,m.media_type AS mediaType,m.title,m.description,m.media_url AS mediaUrl,m.publitio_file_id AS publitioFileId,m.mime_type AS mimeType,m.bytes,m.created_at AS createdAt,u.full_name AS authorName FROM bga_media_posts m JOIN users u ON u.id=m.user_id WHERE m.moderation_status='approved' ${type?'AND m.media_type=?':''} ORDER BY m.created_at DESC LIMIT 100`,type?[type]:[]);for(const item of rows){if(item.mediaType!=='audio'){try{await ensurePublitioPublic(item.mediaUrl,item.publitioFileId);}catch(err){console.error('Approved Publitio media publish check failed:',item.id,err.message);}}}res.json({success:true,data:rows});}catch(e){console.error('media list',e);res.status(500).json({success:false,message:'Could not load media.'});}});
 
   // Founder/moderator queue: uploaded media remains private until approved.
   app.get('/api/admin-center/media', async (req,res) => {
@@ -753,7 +769,7 @@ app.get('/api/public-profiles', async (req,res) => {
       if(!item)return res.status(404).json({success:false,message:'Pending media was not found.'});
       if(decision==='approve') {
         const media=await db.get('SELECT media_type AS mediaType,media_url AS mediaUrl,publitio_file_id AS publitioFileId FROM bga_media_posts WHERE id=?',[item.id]);
-        if(media&&media.mediaType==='video') await ensurePublitioPublic(media.mediaUrl,media.publitioFileId);
+        if(media&&media.mediaType!=='audio') await ensurePublitioPublic(media.mediaUrl,media.publitioFileId);
       }
       await db.run('UPDATE bga_media_posts SET moderation_status=?,reviewed_by=?,reviewed_at=? WHERE id=? AND moderation_status=\'pending\'',[decision==='approve'?'approved':'rejected',me.id,date(),item.id]);
       await audit(me.id,'media_'+decision,item.id,'Media moderation decision: '+decision);
@@ -771,12 +787,13 @@ app.get('/api/public-profiles', async (req,res) => {
       const extMap={
         'audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav',
         'audio/ogg':'ogg','audio/mp4':'m4a','video/mp4':'mp4',
-        'video/webm':'webm','audio/webm':'webm'
+        'video/webm':'webm','audio/webm':'webm',
+        'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/webp':'webp'
       };
-      if(!['audio','video'].includes(type)||!title)
+      if(!['audio','video','image'].includes(type)||!title)
         return res.status(400).json({success:false,message:'Provide a media type and title.'});
-      if((type==='audio'&&!mime.startsWith('audio/'))||(type==='video'&&!mime.startsWith('video/'))||!extMap[mime])
-        return res.status(415).json({success:false,message:'Unsupported media format. Allowed: MP3, WAV, OGG, M4A, MP4 and WebM.'});
+      if((type==='audio'&&!mime.startsWith('audio/'))||(type==='video'&&!mime.startsWith('video/'))||(type==='image'&&!mime.startsWith('image/'))||!extMap[mime])
+        return res.status(415).json({success:false,message:'Unsupported media format. Allowed: JPG, PNG, GIF, WebP, MP3, WAV, OGG, M4A, MP4 and WebM.'});
       if(!process.env.PUBLITIO_API_KEY||!process.env.PUBLITIO_API_SECRET)
         return res.status(503).json({success:false,message:'Publitio API credentials must be configured.'});
       const token=crypto.randomUUID();
@@ -794,7 +811,7 @@ app.get('/api/public-profiles', async (req,res) => {
           title,
           description,
           extension:extMap[mime],
-          maxBytes:type==='audio'?25*1024*1024:500*1024*1024
+          maxBytes:type==='audio'?25*1024*1024:(type==='image'?MAX_IMAGE_BYTES:500*1024*1024)
         }
       });
     } catch(e) {
@@ -820,7 +837,7 @@ app.get('/api/public-profiles', async (req,res) => {
       if(!/^multipart\/form-data\s*;\s*boundary=/i.test(contentType))
         return res.status(415).json({success:false,message:'Upload must use multipart form data.'});
 
-      const maxBytes=intent.media_type==='audio'?25*1024*1024:500*1024*1024;
+      const maxBytes=intent.media_type==='audio'?25*1024*1024:(intent.media_type==='image'?MAX_IMAGE_BYTES:500*1024*1024);
       const declaredLength=Number(req.headers['content-length']||0);
       if(declaredLength>maxBytes+1024*1024)
         return res.status(413).json({success:false,message:'File exceeds the allowed upload size.'});
@@ -889,9 +906,10 @@ app.get('/api/public-profiles', async (req,res) => {
         'audio/wav':['wav'],'audio/x-wav':['wav'],
         'audio/ogg':['ogg'],'audio/mp4':['m4a','mp4'],
         'video/mp4':['mp4'],'video/webm':['webm'],
-        'audio/webm':['webm']
+        'audio/webm':['webm'],
+        'image/jpeg':['jpg','jpeg'],'image/png':['png'],'image/gif':['gif'],'image/webp':['webp']
       };
-      const maxBytes=intent.media_type==='audio'?25*1024*1024:500*1024*1024;
+      const maxBytes=intent.media_type==='audio'?25*1024*1024:(intent.media_type==='image'?MAX_IMAGE_BYTES:500*1024*1024);
       const expectedType=String(intent.media_type||'').toLowerCase();
       const expectedExtensions=extMap[String(intent.mime_type||'').toLowerCase()]||[];
       const actualType=String(asset.type||'').toLowerCase();
