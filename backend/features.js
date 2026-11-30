@@ -642,6 +642,8 @@ function install(app, ctx) {
       if (!target || target===me.id) return res.status(400).json({success:false,message:'Choose another member to message.'});
       const other=await db.get("SELECT id FROM users WHERE id=? AND status='active' AND email_verified=1",[target]);
       if(!other)return res.status(404).json({success:false,message:'Member not found or not active.'});
+      const friendship=await db.get("SELECT id FROM bga_friend_requests WHERE status='accepted' AND ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)) LIMIT 1",[me.id,target,target,me.id]);
+      if(!friendship)return res.status(403).json({success:false,message:'Accept the friend request before starting a private conversation.'});
       const existing=await db.get(`SELECT a.conversation_id AS id FROM bga_conversation_members a JOIN bga_conversation_members b ON b.conversation_id=a.conversation_id WHERE a.user_id=? AND b.user_id=? AND (SELECT COUNT(*) FROM bga_conversation_members x WHERE x.conversation_id=a.conversation_id)=2 LIMIT 1`,[me.id,target]);
       if(existing)return res.json({success:true,data:{id:existing.id}});
       const conversation=id(),now=date();
