@@ -24,6 +24,7 @@ button{background:#14532d;color:white;border:0;border-radius:8px;padding:13px;ma
 <h1>My Member Profile</h1>
 <p class="muted">Edit your personal details. Electoral registration details remain read-only.</p>
 <div id="status" role="status"></div>
+<div class="card" style="text-align:center"><img id="profilePhotoPreview" alt="Your profile photo" hidden style="width:120px;height:120px;object-fit:cover;border-radius:50%;display:block;margin:0 auto 12px"><label for="profilePhotoFile">Change profile photo</label><input id="profilePhotoFile" type="file" accept="image/jpeg,image/png,image/webp"><button id="uploadProfilePhoto" type="button" onclick="document.getElementById('profilePhotoFile').click()">Choose photo</button><p id="photoUploadStatus" class="muted" role="status">JPG, PNG or WebP · maximum 5 MB</p></div>
 <form id="profileForm">
 <label for="name">Full name</label><input id="name" name="name" required minlength="2" maxlength="100">
 <label for="phone">Phone number</label><input id="phone" name="phone" required maxlength="30">
