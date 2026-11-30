@@ -464,6 +464,21 @@ function install(app, ctx) {
     } catch(e) { console.error('founder member registry',e); res.status(500).json({success:false,message:'Could not load member register.'}); }
   });
 
+  app.get('/api/founder-dashboard/members/:id', async (req,res) => {
+    try {
+      const me=await requireRole(req,res,[]); if(!me)return;
+      const member=await db.get(`SELECT id,full_name AS name,email,phone,address,state_name AS state,
+        lga_name AS localGovernment,ward_name AS ward,polling_unit_id AS pollingUnit,
+        status,email_verified AS emailVerified,preferred_language AS preferredLanguage,
+        roles_json AS rolesJson,created_at AS joinedAt,updated_at AS updatedAt
+        FROM users WHERE id=? LIMIT 1`,[req.params.id]);
+      if(!member)return res.status(404).json({success:false,message:'Member not found.'});
+      try{member.roles=JSON.parse(member.rolesJson||'[]')}catch{member.roles=[]}
+      delete member.rolesJson;
+      res.json({success:true,data:member});
+    } catch(e){console.error('founder member detail',e);res.status(500).json({success:false,message:'Could not load member information.'});}
+  });
+
   // Friendship lifecycle: only accepted friends may open or send private conversations.
   app.get('/api/friends', async (req,res) => {
     try { const me=await user(req,res); if(!me)return;
