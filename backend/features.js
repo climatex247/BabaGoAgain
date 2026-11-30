@@ -207,7 +207,7 @@ function install(app, ctx) {
       if (!mediaChecks.some(check => check.CONSTRAINT_NAME === 'chk_bga_media_posts_type')) {
         for (const check of mediaChecks) {
           if (!/^[A-Za-z0-9_]+$/.test(String(check.CONSTRAINT_NAME || ''))) throw new Error('Unexpected media check constraint name.');
-          await db.run('ALTER TABLE bga_media_posts DROP CHECK \\`' + check.CONSTRAINT_NAME + '\\`');
+          await db.run('ALTER TABLE bga_media_posts DROP CHECK ' + check.CONSTRAINT_NAME);
         }
         await db.run("ALTER TABLE bga_media_posts ADD CONSTRAINT chk_bga_media_posts_type CHECK(media_type IN ('audio','video','image'))");
       }
