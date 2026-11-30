@@ -57,7 +57,7 @@ function install(app, ctx) {
     if (publitioPublicReady.has(fileId)) return;
     const auth = publitioSignature();
     // Publitio documents file-update options as URL query parameters.
-    const params = new URLSearchParams({...auth, privacy:'0'});
+    const params = new URLSearchParams({...auth, privacy:'1'});
     const response = await fetch('https://api.publit.io/v1/files/update/' + encodeURIComponent(fileId) + '?' + params.toString(), {
       method:'PUT',
       headers:{Accept:'application/json'}
