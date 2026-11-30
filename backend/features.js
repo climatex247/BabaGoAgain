@@ -57,7 +57,7 @@ function install(app, ctx) {
     if (publitioPublicReady.has(fileId)) return;
     const auth = publitioSignature();
     // Publitio documents file-update options as URL query parameters.
-    const params = new URLSearchParams({...auth, privacy:'1'});
+    const params = new URLSearchParams({...auth, privacy:'0'});
     const response = await fetch('https://api.publit.io/v1/files/update/' + encodeURIComponent(fileId) + '?' + params.toString(), {
       method:'PUT',
       headers:{Accept:'application/json'}
@@ -431,6 +431,37 @@ function install(app, ctx) {
   });
 
   app.get('/api/members/search', async (req,res) => {try{const me=await user(req,res);if(!me)return;const q=safe(req.query.q,80);if(q.length<2)return res.json({success:true,data:[]});const rows=await db.all("SELECT id,full_name AS name FROM users WHERE id<>? AND status='active' AND email_verified=1 AND full_name LIKE ? ORDER BY full_name LIMIT 20",[me.id,'%'+q.replace(/[%_\\]/g,'')+'%']);res.json({success:true,data:rows});}catch(e){res.status(500).json({success:false,message:'Could not search members.'});}});
+
+  app.get('/api/members/directory', async (req,res) => {
+    try {
+      const me=await user(req,res); if(!me)return;
+      const q=safe(req.query.q,80).replace(/[\\\\%_]/g,'');
+      const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+      const offset=Math.min(10000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
+      const rows=await db.all(`SELECT u.id,u.full_name AS name,u.state_name AS stateName,u.lga_name AS lgaName,u.ward_name AS wardName,
+        (SELECT CASE WHEN fr.status='accepted' THEN 'friends' WHEN fr.status='pending' AND fr.requester_id=? THEN 'sent' WHEN fr.status='pending' THEN 'received' ELSE 'none' END
+         FROM bga_friend_requests fr WHERE (fr.requester_id=? AND fr.addressee_id=u.id) OR (fr.requester_id=u.id AND fr.addressee_id=?) ORDER BY CASE fr.status WHEN 'accepted' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END LIMIT 1) AS friendship
+        FROM users u WHERE u.id<>? AND u.status='active' AND u.email_verified=1 AND (?='' OR u.full_name LIKE ? OR u.lga_name LIKE ? OR u.ward_name LIKE ? OR u.state_name LIKE ?)
+        ORDER BY u.full_name LIMIT ? OFFSET ?`,
+        [me.id,me.id,me.id,me.id,q,'%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%',limit,offset]);
+      res.json({success:true,data:rows,meta:{limit,offset,hasMore:rows.length===limit}});
+    } catch(e) { console.error('member directory',e); res.status(500).json({success:false,message:'Could not load members.'}); }
+  });
+
+  app.get('/api/founder-dashboard/members', async (req,res) => {
+    try {
+      const me=await requireRole(req,res,[]); if(!me)return;
+      const memberRoles=await roles(me.id);
+      if(!memberRoles.includes('founder'))return res.status(403).json({success:false,message:'Founder access is required.'});
+      const q=safe(req.query.q,100).replace(/[\\\\%_]/g,'');
+      const rows=await db.all(`SELECT id,full_name AS name,phone,email,state_name AS state,lga_name AS localGovernment,
+        ward_name AS ward,polling_unit_id AS pollingUnit,status,email_verified AS emailVerified,created_at AS joinedAt
+        FROM users WHERE (?='' OR full_name LIKE ? OR phone LIKE ? OR email LIKE ? OR state_name LIKE ? OR lga_name LIKE ? OR ward_name LIKE ? OR polling_unit_id LIKE ?)
+        ORDER BY created_at DESC LIMIT 250`,
+        [q,'%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%']);
+      res.json({success:true,data:rows});
+    } catch(e) { console.error('founder member registry',e); res.status(500).json({success:false,message:'Could not load member register.'}); }
+  });
 
   // Friendship lifecycle: only accepted friends may open or send private conversations.
   app.get('/api/friends', async (req,res) => {
