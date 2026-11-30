@@ -2,7 +2,7 @@
 async function loadMembers(){
 try{
  $('memberRegisterStatus').textContent='Loading all registered members…';
- $('memberRegisterRows').innerHTML='<tr><td colspan="8">Loading registered members…</td></tr>';
+ $('memberRegisterRows').innerHTML='<tr><td colspan="9">Loading registered members…</td></tr>';
  let offset=0,total=0,html='';
  while(true){
   const r=await fetch('/api/founder-dashboard/members?limit=250&offset='+offset,{credentials:'same-origin'});
@@ -14,9 +14,9 @@ try{
   if(!d.meta?.hasMore||!rows.length)break;
   offset+=rows.length;
  }
- $('memberRegisterRows').innerHTML=html||'<tr><td colspan="8">No registered members yet.</td></tr>';
+ $('memberRegisterRows').innerHTML=html||'<tr><td colspan="9">No registered members yet.</td></tr>';
  $('memberRegisterStatus').textContent='Showing all '+total.toLocaleString()+' registered member(s).';
-}catch(e){$('memberRegisterStatus').textContent=e.message;$('memberRegisterRows').innerHTML='<tr><td colspan="8">Could not load member records.</td></tr>'}
+}catch(e){$('memberRegisterStatus').textContent=e.message;$('memberRegisterRows').innerHTML='<tr><td colspan="9">Could not load member records.</td></tr>'}
 }
 $('memberRegisterRows').addEventListener('click',async e=>{
  const button=e.target.closest('[data-view-member]');if(!button)return;
