@@ -446,7 +446,7 @@ app.get('/verify-email', async (req,res) => {
 const verificationResendCooldown = new Map();
 
 app.post('/api/auth/resend-verification', resendVerificationLimiter, async (req, res) => {
-  const generic = 'If an unverified account matches that email, verification instructions will be sent.';
+  const generic = 'If your account needs verification, your request has been processed. Check Inbox and Spam/Junk. Provider acceptance does not guarantee inbox delivery; if no email arrives, the delivery status must be checked with the email provider.';
   try {
     const email = safeText(req.body.email, 254).toLowerCase();
     if (!emailPattern.test(email)) {
@@ -456,7 +456,11 @@ app.post('/api/auth/resend-verification', resendVerificationLimiter, async (req,
     const now = Date.now();
     const previous = verificationResendCooldown.get(email) || 0;
     if (now - previous < 60000) {
-      return res.json({ success: true, message: generic });
+      return res.status(429).json({
+        success: false,
+        code: 'RESEND_COOLDOWN',
+        message: 'A verification email was requested recently. Wait at least 60 seconds before requesting another.'
+      });
     }
     const user = await db.get(
       "SELECT id, full_name, email, email_verified, status FROM users WHERE lower(email) = lower(?)",
