@@ -34,13 +34,15 @@ assert.match(fs.readFileSync(path.join(root,'frontend/index.html'),'utf8'), /pwa
 
 const registerHtml = fs.readFileSync(path.join(root, 'frontend/register.html'), 'utf8');
 const registerJs = fs.readFileSync(path.join(root, 'frontend/register.js'), 'utf8');
-assert.ok(registerHtml.includes('register.js?v=20261201-location-refresh1'), 'registration script cache-buster missing');
+assert.ok(registerHtml.includes('register.js?v=20261201-location-hierarchy-fix4'), 'registration script cache-buster missing');
 assert.match(registerJs, /stateSelect\.disabled\s*=\s*false/, 'state selector must be enabled after loading');
 assert.match(registerJs, /const requestId = \+\+stateRequestId/, 'state changes must invalidate older requests');
 assert.match(registerJs, /resetSelect\(wardSelect, 'Select an LGA first'\)/, 'state change must clear dependent ward selection');
 assert.match(registerJs, /resetSelect\(pollingSelect, 'Select a ward first'\)/, 'state change must clear dependent polling unit');
 assert.match(registerHtml, /Polling unit[\s\S]*?Optional\./, 'polling unit must remain optional during registration');
 assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /Select a valid State, LGA and Ward in order/, 'registration must validate the state/LGA/ward hierarchy');
+assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /const locationByCode = \(collection, code\) => collection\.find\(x => String\(x\.code\) === String\(code\)\)/, 'registration must translate INEC dropdown codes to the correct geography records');
+assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /locationByCode\(geo\.states\(\), req\.body\.state\)[\s\S]*?locationByCode\(geo\.lgas\(\), req\.body\.lga\)[\s\S]*?locationByCode\(geo\.wards\(\), req\.body\.ward\)/, 'registration must resolve State, LGA and Ward by INEC code');
 assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /polling unit does not match your selected location/, 'registration must reject polling units outside the selected ward');
 assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /app.get\('\/api\/locations\/polling-units'/, 'polling-unit lookup endpoint must exist');
 assert.match(fs.readFileSync(path.join(root,'backend/features.js'),'utf8'), /pollingUnitNames\.get\(String\(row\.pollingUnit\)\)/, 'founder register must display polling-unit names');
