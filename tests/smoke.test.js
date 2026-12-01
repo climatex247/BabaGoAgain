@@ -40,9 +40,9 @@ assert.match(registerJs, /const requestId = \+\+stateRequestId/, 'state changes 
 assert.match(registerJs, /resetSelect\(wardSelect, 'Select an LGA first'\)/, 'state change must clear dependent ward selection');
 assert.match(registerJs, /resetSelect\(pollingSelect, 'Select a ward first'\)/, 'state change must clear dependent polling unit');
 assert.match(registerHtml, /Polling unit[\s\S]*?Optional\./, 'polling unit must remain optional during registration');
-assert.match(server, /Select a valid State, LGA and Ward in order/, 'registration must validate the state/LGA/ward hierarchy');
-assert.match(server, /polling unit does not match your selected location/, 'registration must reject polling units outside the selected ward');
-assert.match(server, /app.get\('\/api\/locations\/polling-units'/, 'polling-unit lookup endpoint must exist');
+assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /Select a valid State, LGA and Ward in order/, 'registration must validate the state/LGA/ward hierarchy');
+assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /polling unit does not match your selected location/, 'registration must reject polling units outside the selected ward');
+assert.match(fs.readFileSync(path.join(root,'backend/server.js'),'utf8'), /app.get\('\/api\/locations\/polling-units'/, 'polling-unit lookup endpoint must exist');
 assert.match(fs.readFileSync(path.join(root,'backend/features.js'),'utf8'), /pollingUnitNames\.get\(String\(row\.pollingUnit\)\)/, 'founder register must display polling-unit names');
 assert.match(fs.readFileSync(path.join(root,'backend/features.js'),'utf8'), /const me=await requireRole\(req,res,\[\]\);if\(!me\)return;/, 'founder member detail must require founder authorization');
 assert.match(registerJs, /referralCode:\s*\(referralCodeInput/, 'registration must submit referral code');
