@@ -524,7 +524,7 @@ app.post('/api/auth/login', loginLimiter, async (req,res) => {
     const email=safeText(req.body.email,254).toLowerCase(), password=String(req.body.password||'');
     const user=await db.get('SELECT * FROM users WHERE email=?',[email]);
     if (!user || !(await passwordMatches(password,user.password_hash))) return res.status(401).json({success:false,message:'Email or password is incorrect.'});
-    if (!user.email_verified || user.status !== 'active') return res.status(403).json({success:false,message:'Please verify your email address before logging in.'});
+    if (!user.email_verified || user.status !== 'active') return res.status(403).json({success:false,code:'VERIFICATION_REQUIRED',message:'Please verify your email address before logging in.'});
     res.setHeader('Set-Cookie', `bga_session=${makeSession(user.id, user.session_version || 0)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${process.env.COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
     return res.json({success:true,message:'Login successful.',user:publicUser(user)});
   } catch(e) { console.error('Login error:',e); return res.status(500).json({success:false,message:'Login is temporarily unavailable.'}); }
