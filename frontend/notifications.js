@@ -49,5 +49,10 @@
       await load();status('Notifications cleared.');
     }catch(e){status(e.message)}
   });
+  let refreshTimer;
+  async function refreshVisible(){if(!document.hidden){try{await load()}catch(e){status(e.message)}}}
   load().catch(e=>status('Please log in to view notifications.'));
+  refreshTimer=setInterval(refreshVisible,10000);
+  document.addEventListener('visibilitychange',refreshVisible);
+  window.addEventListener('focus',refreshVisible);
 })();
