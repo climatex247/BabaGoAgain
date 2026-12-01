@@ -17,6 +17,7 @@ button,.ref-button{padding:11px 15px;border:0;border-radius:9px;background:#174a
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.stat{background:#f2f6fd;border:1px solid #e0e9f5;border-radius:12px;padding:14px}.stat strong{display:block;font-size:25px;margin-top:5px;color:#123f7a}
 #status{min-height:24px;color:#174a91;overflow-wrap:anywhere}.qr-wrap{display:grid;justify-items:center;gap:8px;padding:14px;border:1px dashed #b8cbe3;border-radius:14px;background:#f8fbff}.qr-wrap img{max-width:100%;height:auto}
 @media(max-width:700px){.ref-header{padding:11px 14px;flex-wrap:wrap}.ref-toggle{display:block}.ref-nav{display:none;flex:1 0 100%;flex-direction:column;align-items:stretch;border-top:1px solid #ffffff44;padding-top:8px}.ref-nav.is-open{display:flex}.ref-nav a{padding:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}main{width:calc(100% - 20px);margin:12px auto 36px}}
+.invited-list{display:grid;gap:10px}.invited-member{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px;border:1px solid #d5e2f2;border-radius:12px;background:#f8fbff}.invited-member strong,.invited-member small{display:block}.invited-member small{color:#526a85;margin-top:4px}.invited-status{font-size:.82rem;font-weight:750;color:#174a91;background:#e5efff;padding:6px 9px;border-radius:20px;white-space:nowrap}@media(max-width:520px){.invited-member{align-items:flex-start;flex-direction:column}} 
 </style>
 <link rel="stylesheet" href="/app-nav.css?v=20261119-globalnav4"></head>
 <body class="bga-page">
@@ -48,8 +49,13 @@ button,.ref-button{padding:11px 15px;border:0;border-radius:9px;background:#174a
 <p id="sponsor"></p>
 <p id="matrixParent"></p>
 </section>
+<section class="card">
+<h2>People you invited</h2>
+<p>Everyone who registered through your personal referral link appears here. The same link remains yours to reuse.</p>
+<div id="invitedMembers" class="invited-list">Loading your invited members…</div>
+</section>
 </main>
 <script>document.getElementById("refMenuToggle").addEventListener("click",function(){const nav=document.getElementById("refNav");const open=nav.classList.toggle("is-open");this.setAttribute("aria-expanded",String(open));});</script>
-<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script><script src="/referrals.js?v=20261119-referrals2" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script><script src="/referrals.js?v=20261201-invited-list" defer></script>
 <script src="/app-nav.js?v=20261119-globalnav4" defer></script></body>
 </html>
