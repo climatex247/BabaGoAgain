@@ -88,7 +88,7 @@ assert.match(featuresSource, /return async function initializeFeatures\(\)/,'Fea
 assert.match(featuresSource, /CREATE INDEX IF NOT EXISTS idx_bga_messages_conversation/,'Conversation index must be defined');
 assert.match(featuresSource,/CREATE TABLE IF NOT EXISTS bga_friend_requests/,'Friend requests must have a persistent schema');
 assert.match(featuresSource,/app\.post\('\/api\/friends\/requests'/,'Friend request creation endpoint must exist');
-assert.match(featuresSource,/You can only start a private conversation with an accepted friend/,'New private conversations must require accepted friendship');
+assert.match(featuresSource,/Accept the friend request before starting a private conversation/,'New private conversations must require accepted friendship');
 assert.match(featuresSource,/You must be accepted friends to send private messages/,'Private message sending must require accepted friendship');
 assert.match(featuresSource,/You must be accepted friends to view private messages/,'Reading private messages must require current accepted friendship');
 assert.match(featuresSource,/WHERE EXISTS \(SELECT 1 FROM bga_conversation_members other JOIN bga_friend_requests/,'Conversation list must not reveal removed-friend conversations');
