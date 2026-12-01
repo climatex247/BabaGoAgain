@@ -270,7 +270,9 @@ function getPublicBaseUrl() {
 }
 
 const geo = require('nigeria-inec-geo');
-const locationById = (collection, id) => collection.find(x => String(x.portal_id) === String(id));
+// Registration dropdowns submit stable INEC codes; translate them back to
+// package portal IDs only after validating the selected hierarchy.
+const locationByCode = (collection, code) => collection.find(x => String(x.code) === String(code));
 
 app.post('/api/auth/register', registerLimiter, async (req, res) => {
   try {
@@ -281,9 +283,9 @@ app.post('/api/auth/register', registerLimiter, async (req, res) => {
     const founderEmail = safeText(process.env.BGA_FOUNDER_EMAIL || 'babagoagain@gmail.com', 254).toLowerCase();
     const isFounderRegistration = email === founderEmail;
     const language = safeText(req.body.preferredLanguage || 'English', 60);
-    const state = locationById(geo.states(), req.body.state);
-    const lga = locationById(geo.lgas(), req.body.lga);
-    const ward = locationById(geo.wards(), req.body.ward);
+    const state = locationByCode(geo.states(), req.body.state);
+    const lga = locationByCode(geo.lgas(), req.body.lga);
+    const ward = locationByCode(geo.wards(), req.body.ward);
     const pu = req.body.pollingUnit ? geo.pollingUnits().find(x => String(x.portal_id) === String(req.body.pollingUnit)) : null;
     const roles = Array.isArray(req.body.roles) ? req.body.roles.map(x => safeText(x, 40)).filter(x => ['Member','Volunteer','Youth Leader','Women Leader','Politician','Coordinator','Other'].includes(x)) : (req.body.roles ? [safeText(req.body.roles,40)] : []);
     if (!name || !phone || !emailPattern.test(email) || !address) return res.status(400).json({ success:false, message:'Complete your name, phone, email and residential address.' });
