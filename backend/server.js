@@ -1457,7 +1457,7 @@ app.get('/api/locations/polling-units', (req, res) => {
     const lgaCode = String(req.query.lga || '').trim();
     const wardCode = String(req.query.ward || '').trim();
 
-    if (!/^\\d{2}$/.test(stateCode) || !/^\\d{2}$/.test(lgaCode) || !/^\\d{2}$/.test(wardCode)) {
+    if (!/^\d{2}$/.test(stateCode) || !/^\d{2}$/.test(lgaCode) || !/^\d{2}$/.test(wardCode)) {
       return res.status(400).json({ success: false, message: 'Valid state, LGA, and ward codes are required.' });
     }
     const lga = nigeriaGeo.lgas({ state: stateCode }).find(item => item.code === lgaCode);
