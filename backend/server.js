@@ -1397,134 +1397,89 @@ app.post('/api/admin/wallet/payouts/:id/check-status', async (req,res) => {
   } catch(e) { console.error('OPay status check failed:',e.message); res.status(502).json({success:false,message:'Could not confirm the payout status. Do not retry the transfer.'}); }
 });
 
-/* Nigeria electoral geography directory: package-backed endpoints. */
+/* Nigeria electoral geography directory: use the package's documented INEC-code filters.
+ * Dropdown values are INEC codes, not portal database IDs. This keeps the
+ * state -> LGA -> ward -> polling-unit hierarchy consistent on every device.
+ */
 const nigeriaGeo = require('nigeria-inec-geo');
 
-const locationStates = nigeriaGeo.states();
-const locationLgas = nigeriaGeo.lgas();
-const locationWards = nigeriaGeo.wards();
-const locationPollingUnits = nigeriaGeo.pollingUnits();
-
 app.get('/api/locations/states', (req, res) => {
-  const data = locationStates.map(s => ({
-    id: s.portal_id,
-    code: s.code,
-    name: s.name === 'FCT' ? 'ABUJA (FCT)' : s.name
-  })).sort((a, b) => a.name.localeCompare(b.name));
-
-  res.json({ success: true, data });
+  try {
+    const data = nigeriaGeo.states()
+      .map(state => ({ id: state.code, code: state.code, name: state.name === 'FCT' ? 'ABUJA (FCT)' : state.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[LOCATIONS] States lookup failed:', error.message);
+    res.status(503).json({ success: false, message: 'State list is temporarily unavailable.' });
+  }
 });
 
 app.get('/api/locations/lgas', (req, res) => {
-  const stateId = String(req.query.state || '');
-  const state = locationStates.find(s => s.portal_id === stateId);
+  try {
+    const stateCode = String(req.query.state || '').trim();
+    const state = nigeriaGeo.states().find(item => item.code === stateCode);
+    if (!state) return res.status(400).json({ success: false, message: 'Select a valid state.' });
 
-  if (!state) {
-    return res.status(400).json({
-      success: false,
-      message: 'Select a valid state.'
-    });
+    const data = nigeriaGeo.lgas({ state: stateCode })
+      .map(lga => ({ id: lga.code, code: lga.code, name: lga.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[LOCATIONS] LGA lookup failed:', error.message);
+    res.status(503).json({ success: false, message: 'Local Government Areas are temporarily unavailable.' });
   }
-
-  const data = locationLgas
-    .filter(lga => lga.state_portal_id === state.portal_id)
-    .map(lga => ({
-      id: lga.portal_id,
-      code: lga.code,
-      name: lga.name
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  res.json({ success: true, data });
 });
 
 app.get('/api/locations/wards', (req, res) => {
-  const lgaId = String(req.query.lga || '');
-  const lga = locationLgas.find(item => item.portal_id === lgaId);
+  try {
+    const stateCode = String(req.query.state || '').trim();
+    const lgaCode = String(req.query.lga || '').trim();
+    const lga = nigeriaGeo.lgas({ state: stateCode }).find(item => item.code === lgaCode);
+    if (!lga) return res.status(400).json({ success: false, message: 'Select a valid Local Government Area.' });
 
-  if (!lga) {
-    return res.status(400).json({
-      success: false,
-      message: 'Select a valid local government area.'
-    });
+    const data = nigeriaGeo.wards({ state: stateCode, lga: lgaCode })
+      .map(ward => ({ id: ward.code, code: ward.code, name: ward.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[LOCATIONS] Ward lookup failed:', error.message);
+    res.status(503).json({ success: false, message: 'Ward list is temporarily unavailable.' });
   }
-
-  const data = locationWards
-    .filter(ward => ward.lga_portal_id === lga.portal_id)
-    .map(ward => ({
-      id: ward.portal_id,
-      code: ward.code,
-      name: ward.name
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  res.json({ success: true, data });
 });
 
 app.get('/api/locations/polling-units', (req, res) => {
-  const stateCode = String(req.query.state || '');
-  const lgaCode = String(req.query.lga || '');
-  const wardCode = String(req.query.ward || '');
+  try {
+    const stateCode = String(req.query.state || '').trim();
+    const lgaCode = String(req.query.lga || '').trim();
+    const wardCode = String(req.query.ward || '').trim();
 
-  if (
-    !/^\d{2}$/.test(stateCode) ||
-    !/^\d{2}$/.test(lgaCode) ||
-    !/^\d{2}$/.test(wardCode)
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: 'Valid state, LGA, and ward codes are required.'
-    });
+    if (!/^\\d{2}$/.test(stateCode) || !/^\\d{2}$/.test(lgaCode) || !/^\\d{2}$/.test(wardCode)) {
+      return res.status(400).json({ success: false, message: 'Valid state, LGA, and ward codes are required.' });
+    }
+    const lga = nigeriaGeo.lgas({ state: stateCode }).find(item => item.code === lgaCode);
+    if (!lga) return res.status(400).json({ success: false, message: 'The selected LGA does not belong to this state.' });
+    const ward = nigeriaGeo.wards({ state: stateCode, lga: lgaCode }).find(item => item.code === wardCode);
+    if (!ward) return res.status(400).json({ success: false, message: 'The selected ward does not belong to this LGA.' });
+
+    const data = nigeriaGeo.pollingUnits({ state: stateCode, lga: lgaCode, ward: wardCode })
+      .map(unit => ({
+        id: unit.portal_id || unit.full_code || unit.code,
+        code: unit.code,
+        name: unit.name,
+        location: unit.location || '',
+        fullCode: unit.full_code || ''
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[LOCATIONS] Polling-unit lookup failed:', error.message);
+    res.status(503).json({ success: false, message: 'Polling units are temporarily unavailable.' });
   }
-
-  const state = locationStates.find(item => item.code === stateCode);
-  if (!state) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid state code.'
-    });
-  }
-
-  const lga = locationLgas.find(item =>
-    item.state_code === stateCode && item.code === lgaCode
-  );
-
-  if (!lga) {
-    return res.status(400).json({
-      success: false,
-      message: 'The selected LGA does not belong to this state.'
-    });
-  }
-
-  const ward = locationWards.find(item =>
-    item.state_code === stateCode &&
-    item.lga_code === lgaCode &&
-    item.code === wardCode
-  );
-
-  if (!ward) {
-    return res.status(400).json({
-      success: false,
-      message: 'The selected ward does not belong to this LGA.'
-    });
-  }
-
-  const data = locationPollingUnits
-    .filter(unit =>
-      unit.state_code === stateCode &&
-      unit.lga_code === lgaCode &&
-      unit.ward_code === wardCode
-    )
-    .map(unit => ({
-      id: unit.portal_id,
-      code: unit.code,
-      name: unit.name,
-      location: unit.location || '',
-      fullCode: unit.full_code
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  res.json({ success: true, data });
 });
 
 app.use((req, res) => {
