@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const { Transform, Readable } = require('stream');
 const { pipeline } = require('stream/promises');
+const pollingUnitNames = new Map(require('nigeria-inec-geo').pollingUnits().map(unit => [String(unit.portal_id), unit.name]));
 
 const CATEGORIES = ['influencer', 'musician', 'politician', 'community_leader', 'religious_leader'];
 const ADMIN_ROLES = ['profile_verification', 'community_moderator', 'media_moderator', 'member_support', 'wallet_admin'];
@@ -509,7 +510,7 @@ function install(app, ctx) {
         FROM users u WHERE u.id<>? AND u.status='active' AND u.email_verified=1 AND (?='' OR u.full_name LIKE ? OR u.lga_name LIKE ? OR u.ward_name LIKE ? OR u.state_name LIKE ?)
         ORDER BY u.full_name LIMIT ? OFFSET ?`,
         [me.id,me.id,me.id,me.id,q,'%'+q+'%','%'+q+'%','%'+q+'%','%'+q+'%',limit,offset]);
-      res.json({success:true,data:rows,meta:{limit,offset,hasMore:rows.length===limit}});
+      res.json({success:true,data:rows.map(row=>({...row,pollingUnit:row.pollingUnit?pollingUnitNames.get(String(row.pollingUnit))||row.pollingUnit:null})),meta:{limit,offset,hasMore:rows.length===limit}});
     } catch(e) { console.error('member directory',e); res.status(500).json({success:false,message:'Could not load members.'}); }
   });
 
@@ -536,6 +537,7 @@ function install(app, ctx) {
         roles_json AS rolesJson,created_at AS joinedAt,updated_at AS updatedAt
         FROM users WHERE id=? LIMIT 1`,[req.params.id]);
       if(!member)return res.status(404).json({success:false,message:'Member not found.'});
+      if(member.pollingUnit)member.pollingUnit=pollingUnitNames.get(String(member.pollingUnit))||member.pollingUnit;
       try{member.roles=JSON.parse(member.rolesJson||'[]')}catch{member.roles=[]}
       delete member.rolesJson;
       // Profile-photo metadata is optional: a missing/older photo table must not
