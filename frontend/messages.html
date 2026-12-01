@@ -1,1 +1,45 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Friends & Messages | Baba Go Again</title><link rel="stylesheet" href="/bga-features.css"><link rel="stylesheet" href="/app-nav.css?v=20261119-globalnav4"><style>.bga-friend-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.bga-friend-actions button{padding:7px 12px}.bga-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}.bga-section{margin-top:16px}.bga-message{overflow-wrap:anywhere}.bga-list button{cursor:pointer}</style></head><body class="bga-page"><header class="bga-nav"><a class="bga-brand" href="/">Baba Go Again</a><nav class="bga-links"><a href="/community">Community</a><a href="/public-figures">Public Figures</a><a href="/media">Media</a><a href="/wallet">Wallet</a></nav></header><main class="bga-wrap"><h1>Friends & Messages</h1><p class="bga-muted">Connect with members. Private conversations are available only after a friend request is accepted.</p><p id="messageStatus" class="bga-status" role="status"></p><div class="bga-columns"><section class="bga-panel"><h2>All registered members</h2><p class="bga-muted">Browse active members and add friends. Phone numbers and polling-unit details remain private.</p><label for="memberQuery">Search members by name, state or local government</label><input id="memberQuery" placeholder="Search all members"><div id="memberResults" class="bga-list">Loading members…</div></section><section class="bga-panel"><h2>Friend requests <span id="incomingCount"></span></h2><div id="incomingRequests" class="bga-list"></div><h3>Sent requests</h3><div id="outgoingRequests" class="bga-list"></div></section><section class="bga-panel"><h2>Your friends</h2><div id="friends" class="bga-list"></div></section></div><div class="bga-columns bga-section"><section class="bga-panel"><h2>Your conversations</h2><div id="conversations" class="bga-list"></div></section><section class="bga-panel"><h2 id="threadTitle">Select a conversation</h2><div id="thread" class="bga-list" aria-live="polite"></div><form id="sendForm"><label for="messageBody">Message</label><textarea id="messageBody" maxlength="4000" rows="3" required></textarea><button type="submit">Send message</button></form><form id="attachmentForm" style="margin-top:12px"><label for="messageFile">Share an image, audio or video (images 15 MB, audio 25 MB, video 100 MB)</label><input id="messageFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,video/mp4,video/webm" required><button type="submit">Send attachment</button></form><p class="bga-muted">Attachments are stored privately and served only to current participants in an accepted-friend conversation.</p></section></div></main><script src="/messages.js?v=20261130-presence1" defer></script><script src="/app-nav.js?v=20261119-globalnav4" defer></script></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#174a91"><title>Friends | Baba Go Again</title><link rel="stylesheet" href="/bga-features.css"><link rel="stylesheet" href="/app-nav.css?v=20261119-globalnav4">
+<style>
+:root{--friend-blue:#1877f2;--friend-bg:#f0f2f5}
+body.bga-page{background:var(--friend-bg)}
+.friends-shell{width:min(1180px,calc(100% - 24px));margin:22px auto 48px}
+.friends-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.friends-heading h1{margin:0;color:#1c1e21}
+.friends-subtitle{color:#65676b;margin:6px 0 0}
+.friends-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;padding:12px;border:1px solid #dddfe2;border-radius:12px;margin-bottom:16px}
+.friends-toolbar input{flex:1;min-width:190px;margin:0;border-radius:22px;background:#f0f2f5;border:0;padding:12px 16px}
+.friends-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.friends-tabs a{padding:9px 14px;border-radius:20px;background:#e7f3ff;color:#0866ff;text-decoration:none;font-weight:750}
+.bga-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.bga-section{margin-top:16px}
+.bga-panel{border:1px solid #dddfe2;border-radius:14px;box-shadow:0 1px 2px #0000000c;padding:18px}
+.bga-panel h2{font-size:1.2rem;margin:0 0 12px;color:#1c1e21}
+.bga-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-top:12px}
+.bga-item{border:1px solid #e4e6eb;border-radius:12px;padding:14px;background:#fff;min-width:0}
+.bga-item strong{color:#1c1e21;font-size:1rem}
+.bga-muted{color:#65676b}
+.bga-friend-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.bga-friend-actions button,.bga-item button{padding:8px 12px;border-radius:8px;background:var(--friend-blue);color:#fff}
+.bga-friend-actions button[data-remove]{background:#e4e6eb;color:#1c1e21}
+.bga-item button[data-decline]{background:#e4e6eb;color:#1c1e21}
+#messageStatus{background:#fff;border-radius:9px;padding:8px 12px;min-height:0}
+.bga-message{overflow-wrap:anywhere}
+@media(max-width:760px){.bga-columns{grid-template-columns:1fr}.friends-shell{width:calc(100% - 16px);margin:12px auto 32px}.bga-panel{padding:14px}.friends-heading h1{font-size:1.55rem}}
+</style></head>
+<body class="bga-page">
+<main class="friends-shell">
+<div class="friends-heading"><div><h1>Friends</h1><p class="friends-subtitle">Connect with people, manage requests and chat with accepted friends.</p></div><a class="bga-btn" href="/referrals">Invite friends</a></div>
+<div class="friends-toolbar"><input id="memberQuery" aria-label="Search members" placeholder="Search people by name, state or local government"><div class="friends-tabs"><a href="#friends">My friends</a><a href="#requests">Requests</a><a href="#discover">Find people</a></div></div>
+<p id="messageStatus" class="bga-status" role="status"></p>
+<div class="bga-columns">
+<section class="bga-panel" id="discover"><h2>People you may know</h2><p class="bga-muted">Browse active, verified members. Personal phone numbers and polling-unit details are not shown.</p><div id="memberResults" class="bga-list">Loading members…</div></section>
+<section class="bga-panel" id="requests"><h2>Friend requests <span id="incomingCount"></span></h2><h3>Received</h3><div id="incomingRequests" class="bga-list"></div><h3>Sent</h3><div id="outgoingRequests" class="bga-list"></div></section>
+</div>
+<div class="bga-columns bga-section">
+<section class="bga-panel" id="friends"><h2>Your friends</h2><div id="friends" class="bga-list"></div></section>
+<section class="bga-panel"><h2>Your conversations</h2><div id="conversations" class="bga-list"></div></section>
+</div>
+<section class="bga-panel bga-section"><h2 id="threadTitle">Select a conversation</h2><div id="thread" class="bga-list" aria-live="polite"></div><form id="sendForm"><label for="messageBody">Message</label><textarea id="messageBody" maxlength="4000" rows="3" required></textarea><button type="submit">Send message</button></form><form id="attachmentForm" style="margin-top:12px"><label for="messageFile">Share an image, audio or video (images 15 MB, audio 25 MB, video 100 MB)</label><input id="messageFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,video/mp4,video/webm" required><button type="submit">Send attachment</button></form><p class="bga-muted">Private conversations and attachments are available only to accepted friends.</p></section>
+</main>
+<script src="/messages.js?v=20261201-facebook-friends" defer></script><script src="/app-nav.js?v=20261119-globalnav4" defer></script></body></html>
