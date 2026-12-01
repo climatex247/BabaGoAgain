@@ -189,7 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       const records = await fetchRecords(
-        `/api/locations/wards?lga=${encodeURIComponent(selectedLga)}`
+        `/api/locations/wards?state=${encodeURIComponent(stateSelect.value)}&lga=${encodeURIComponent(selectedLga)}`
       );
 
       if (requestId !== lgaRequestId || lgaSelect.value !== selectedLga) return;
