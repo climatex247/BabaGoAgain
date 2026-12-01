@@ -573,7 +573,7 @@ function install(app, ctx) {
         FROM bga_friend_requests fr JOIN users u ON u.id=CASE WHEN fr.requester_id=? THEN fr.addressee_id ELSE fr.requester_id END
         LEFT JOIN bga_presence p ON p.user_id COLLATE utf8mb4_unicode_ci=u.id COLLATE utf8mb4_unicode_ci
         WHERE (fr.requester_id=? OR fr.addressee_id=?) AND fr.status='accepted'
-        ORDER BY (CASE WHEN p.last_seen >= DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 90 SECOND,'%Y-%m-%dT%H:%i:%s') THEN 1 ELSE 0 END) DESC,u.full_name`,[me.id,me.id,me.id,me.id]);
+        ORDER BY (CASE WHEN p.last_seen >= DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 90 SECOND,'%Y-%m-%dT%H:%i:%s') THEN 1 ELSE 0 END) DESC,u.full_name`,[me.id,me.id,me.id]);
       res.json({success:true,data:rows});
     } catch(e){console.error('friends list',e);res.status(500).json({success:false,message:'Could not load friends.'});}
   });
