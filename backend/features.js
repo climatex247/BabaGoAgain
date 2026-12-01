@@ -645,7 +645,7 @@ function install(app, ctx) {
         (SELECT u.full_name FROM bga_conversation_members cm JOIN users u ON u.id=cm.user_id WHERE cm.conversation_id=c.id AND cm.user_id<>? LIMIT 1) AS otherName,
         (SELECT cm.user_id FROM bga_conversation_members cm WHERE cm.conversation_id=c.id AND cm.user_id<>? LIMIT 1) AS otherUserId,
         (SELECT COUNT(*) FROM bga_messages unread WHERE unread.conversation_id=c.id AND unread.sender_id<>? AND unread.read_at IS NULL) AS unreadCount
-        FROM bga_conversations c JOIN bga_conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=? WHERE EXISTS (SELECT 1 FROM bga_conversation_members other JOIN bga_friend_requests fr ON fr.status='accepted' AND ((fr.requester_id=mine.user_id AND fr.addressee_id=other.user_id) OR (fr.requester_id=other.user_id AND fr.addressee_id=mine.user_id)) WHERE other.conversation_id=c.id AND other.user_id<>mine.user_id) ORDER BY c.updated_at DESC LIMIT 100`,[me.id,me.id,me.id]);
+        FROM bga_conversations c JOIN bga_conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=? WHERE EXISTS (SELECT 1 FROM bga_conversation_members other JOIN bga_friend_requests fr ON fr.status='accepted' AND ((fr.requester_id=mine.user_id AND fr.addressee_id=other.user_id) OR (fr.requester_id=other.user_id AND fr.addressee_id=mine.user_id)) WHERE other.conversation_id=c.id AND other.user_id<>mine.user_id) ORDER BY c.updated_at DESC LIMIT 100`,[me.id,me.id,me.id,me.id]);
       res.json({success:true,data:rows});
     } catch(e) { console.error('conversation list',e); res.status(500).json({success:false,message:'Could not load conversations.'}); }
   });
