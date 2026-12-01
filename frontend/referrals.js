@@ -61,6 +61,47 @@ document.addEventListener('DOMContentLoaded', async () => {
       'Invited by: ' + (data.sponsorName || 'No sponsor recorded');
     document.getElementById('matrixParent').textContent =
       'Matrix parent: ' + (data.matrixParentName || 'Not applicable');
+
+    const invitedList = document.getElementById('invitedMembers');
+    if (invitedList) {
+      try {
+        const invitedResponse = await fetch('/api/referrals/friends', {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+          cache: 'no-store'
+        });
+        const invitedResult = await invitedResponse.json().catch(() => ({}));
+        if (!invitedResponse.ok || !invitedResult.success) {
+          throw new Error(invitedResult.message || 'Could not load invited members.');
+        }
+        invitedList.replaceChildren();
+        if (!invitedResult.data.length) {
+          invitedList.textContent = 'No one has registered through your link yet. Share your link to invite people.';
+        } else {
+          invitedResult.data.forEach(member => {
+            const item = document.createElement('div');
+            item.className = 'invited-member';
+            const details = document.createElement('div');
+            const name = document.createElement('strong');
+            name.textContent = member.name || 'BabaGoAgain member';
+            const joined = document.createElement('small');
+            joined.textContent = member.joinedAt
+              ? 'Joined ' + new Date(member.joinedAt).toLocaleDateString()
+              : 'Registration date unavailable';
+            details.append(name, joined);
+            const state = document.createElement('span');
+            state.className = 'invited-status';
+            state.textContent = Number(member.emailVerified) === 1 && member.accountStatus === 'active'
+              ? 'Verified'
+              : 'Pending verification';
+            item.append(details, state);
+            invitedList.append(item);
+          });
+        }
+      } catch (error) {
+        invitedList.textContent = error.message || 'Could not load invited members.';
+      }
+    }
   } catch (error) {
     show(error.message || 'Could not load referral information.', true);
   }
