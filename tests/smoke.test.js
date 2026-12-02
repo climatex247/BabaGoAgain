@@ -54,7 +54,7 @@ assert.ok(mysqlAdapter.includes('OR\\s+REPLACE\\s+INTO') && mysqlAdapter.include
 const server = fs.readFileSync(path.join(root, 'backend/server.js'), 'utf8');
 const database = fs.readFileSync(path.join(root, 'backend/database.js'), 'utf8');
 const mysqlSchema = fs.readFileSync(path.join(root, 'backend/schema-mysql.js'), 'utf8');
-for (const table of ['volunteer_applications','wallet_transactions','wallet_payouts']) {
+for (const table of ['community_posts','post_comments','community_groups','group_members','community_events','event_attendees','volunteer_applications','wallet_transactions','wallet_payouts']) {
   assert.match(mysqlSchema, new RegExp('CREATE TABLE IF NOT EXISTS ' + table), `MySQL startup must bootstrap ${table}`);
 }
 for (const route of [
