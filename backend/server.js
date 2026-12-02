@@ -900,19 +900,8 @@ app.get('/api/referrals/friends', async (req, res) => {
   try {
     const user = await authenticatedUser(req, res);
     if (!user) return;
-    await referrals.ensureSchema();
-    const rows = await db.all(`
-      SELECT invited.id, invited.full_name AS name,
-        invited.status AS accountStatus,
-        invited.email_verified AS emailVerified,
-        relationship.created_at AS joinedAt
-      FROM bga_referral_relationships relationship
-      JOIN users invited ON invited.id = relationship.user_id
-      WHERE relationship.sponsor_id = ?
-      ORDER BY relationship.created_at DESC
-      LIMIT 200
-    `, [user.id]);
-    return res.json({ success: true, data: rows });
+    const progress = await referrals.referralProgress(user.id);
+    return res.json({ success: true, data: progress.members || [] });
   } catch (error) {
     console.error('Referral friends list failed:', error);
     return res.status(500).json({ success: false, message: 'Could not load your invited members.' });
