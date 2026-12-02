@@ -441,11 +441,12 @@ app.get('/verify-email', async (req,res) => {
         [new Date().toISOString(), record.user_id]
       );
 
-      if (activated.changes === 1 && referrals && referrals.recordActivity) {
-        await referrals.recordActivity(record.user_id, 'email_verified', 'email');
-      }
       return activated.changes === 1;
     });
+
+    if (verified && referrals && referrals.recordActivity) {
+      await referrals.recordActivity(record.user_id, 'email_verified', 'email');
+    }
 
     if (!verified) {
       return res.status(400).send('<h1>Verification link expired or invalid</h1><p>Your account may still exist. Do not register again. Return to login and use Resend Verification Email to request a new link.</p><a href="/login">Go to login</a>');
@@ -1011,6 +1012,7 @@ app.post('/api/community/groups', async (req,res) => {
     if(name.length<3)return res.status(400).json({success:false,message:'Group name must be at least 3 characters.'});
     const id=crypto.randomUUID(),createdAt=new Date().toISOString();
     await db.transaction(async tx =>{await tx.run('INSERT INTO community_groups (id,name,description,created_by,created_at) VALUES (?,?,?,?,?)',[id,name,description,user.id,createdAt]);await tx.run('INSERT INTO group_members (group_id,user_id,joined_at) VALUES (?,?,?)',[id,user.id,createdAt]);});
+    await referrals.recordActivity(user.id, 'group_join', id);
     res.status(201).json({success:true,data:{id,name,description,createdAt,creatorName:user.full_name,memberCount:1,joined:1}});
   } catch(e) { console.error('Group creation failed:',e); res.status(500).json({success:false,message:'Could not create group.'}); }
 });
