@@ -146,7 +146,79 @@ async function initializeCoreSchema(db) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  console.log('[DATABASE] Core member, authentication, volunteer and wallet tables verified.');
+  // Additive community schema bootstrap. The community API uses these legacy
+  // table names; the SQLite adapter creates them, so MySQL must create them too.
+  // IF NOT EXISTS preserves all existing member posts, comments, groups and events.
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS community_posts (
+      id VARCHAR(191) NOT NULL PRIMARY KEY,
+      user_id VARCHAR(191) NOT NULL,
+      body VARCHAR(2000) NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      KEY idx_community_posts_created (created_at),
+      KEY idx_community_posts_user_created (user_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS post_comments (
+      id VARCHAR(191) NOT NULL PRIMARY KEY,
+      post_id VARCHAR(191) NOT NULL,
+      user_id VARCHAR(191) NOT NULL,
+      body VARCHAR(1000) NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      KEY idx_post_comments_post_created (post_id, created_at),
+      KEY idx_post_comments_user_created (user_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS community_groups (
+      id VARCHAR(191) NOT NULL PRIMARY KEY,
+      name VARCHAR(80) NOT NULL,
+      description VARCHAR(500) NOT NULL DEFAULT '',
+      created_by VARCHAR(191) NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      KEY idx_community_groups_created (created_at),
+      KEY idx_community_groups_creator (created_by)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS group_members (
+      group_id VARCHAR(191) NOT NULL,
+      user_id VARCHAR(191) NOT NULL,
+      joined_at VARCHAR(40) NOT NULL,
+      PRIMARY KEY (group_id, user_id),
+      KEY idx_group_members_user (user_id, joined_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS community_events (
+      id VARCHAR(191) NOT NULL PRIMARY KEY,
+      title VARCHAR(120) NOT NULL,
+      description VARCHAR(1000) NOT NULL DEFAULT '',
+      location VARCHAR(200) NOT NULL DEFAULT '',
+      starts_at VARCHAR(40) NOT NULL,
+      created_by VARCHAR(191) NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      KEY idx_community_events_start (starts_at),
+      KEY idx_community_events_creator (created_by)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS event_attendees (
+      event_id VARCHAR(191) NOT NULL,
+      user_id VARCHAR(191) NOT NULL,
+      joined_at VARCHAR(40) NOT NULL,
+      PRIMARY KEY (event_id, user_id),
+      KEY idx_event_attendees_user (user_id, joined_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  console.log('[DATABASE] Core member, authentication, community, volunteer and wallet tables verified.');
 }
 
 module.exports = { initializeCoreSchema };
