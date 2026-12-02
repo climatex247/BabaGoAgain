@@ -854,18 +854,48 @@ app.get('/api/referrals/progress', async (req,res) => {
   } catch(e){console.error('Referral progress failed:',e);return res.status(500).json({success:false,message:'Could not load referral progress.'});}
 });
 
-app.post('/api/referrals/activity/view', async (req,res) => {
-  try { const user=await authenticatedUser(req,res); if(!user)return;
-    const elapsed=Number(req.body.elapsedMs);
-    if(!Number.isFinite(elapsed)||elapsed<5000||elapsed>3600000)return res.status(400).json({success:false,message:'View duration is not valid.'});
-    let activity='',target='';
-    if(req.body.postId){target=safeText(req.body.postId,191);const row=await db.get('SELECT id FROM community_posts WHERE id=?',[target]);if(!row)return res.status(404).json({success:false,message:'Post not found.'});activity='feed_view';}
-    else if(req.body.mediaId){target=safeText(req.body.mediaId,191);const row=await db.get("SELECT id,media_type AS mediaType FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[target]);if(!row)return res.status(404).json({success:false,message:'Media not found.'});activity=row.mediaType==='video'?'video_view':row.mediaType==='image'?'image_view':'';if(!activity)return res.status(400).json({success:false,message:'Only image and video views count.'});if(elapsed<10000)return res.status(400).json({success:false,message:'Please view the content for at least 10 seconds.'});}
-    else return res.status(400).json({success:false,message:'A post or media ID is required.'});
-    if(activity==='feed_view'&&elapsed<5000)return res.status(400).json({success:false,message:'Please view the post for at least 5 seconds.'});
-    const result=await referrals.recordActivity(user.id,activity,target);
+app.post('/api/referrals/activity/view/start', async (req,res) => {
+  try {
+    const user=await authenticatedUser(req,res); if(!user)return;
+    const targetType=req.body.postId?'post':req.body.mediaId?'media':'';
+    const targetId=safeText(req.body.postId||req.body.mediaId,191);
+    if(!targetType||!targetId)return res.status(400).json({success:false,message:'A post or media ID is required.'});
+    if(targetType==='post'){
+      const post=await db.get('SELECT id FROM community_posts WHERE id=?',[targetId]);
+      if(!post)return res.status(404).json({success:false,message:'Post not found.'});
+    } else {
+      const media=await db.get("SELECT id,media_type AS mediaType FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[targetId]);
+      if(!media||!['video','image'].includes(media.mediaType))return res.status(404).json({success:false,message:'Approved image or video not found.'});
+    }
+    const sessionId=crypto.randomUUID();
+    await db.run('INSERT INTO bga_referral_view_sessions (id,user_id,target_type,target_id,started_at) VALUES (?,?,?,?,?)',[sessionId,user.id,targetType,targetId,Date.now()]);
+    return res.json({success:true,data:{sessionId}});
+  } catch(e){console.error('Referral view start failed:',e);return res.status(500).json({success:false,message:'Could not start view tracking.'});}
+});
+
+app.post('/api/referrals/activity/view/complete', async (req,res) => {
+  try {
+    const user=await authenticatedUser(req,res); if(!user)return;
+    const sessionId=safeText(req.body.sessionId,191);
+    if(!sessionId)return res.status(400).json({success:false,message:'View session is required.'});
+    const session=await db.get('SELECT id,target_type AS targetType,target_id AS targetId,started_at AS startedAt,completed_at AS completedAt FROM bga_referral_view_sessions WHERE id=? AND user_id=?',[sessionId,user.id]);
+    if(!session)return res.status(404).json({success:false,message:'View session not found.'});
+    if(session.completedAt)return res.json({success:true,message:'View already recorded.'});
+    const elapsed=Date.now()-Number(session.startedAt);
+    const minimum=session.targetType==='post'?5000:10000;
+    if(elapsed<minimum)return res.status(400).json({success:false,message:'Keep the content open a little longer before completing this view.'});
+    if(elapsed>3600000)return res.status(400).json({success:false,message:'View session expired.'});
+    const result=await db.transaction(async tx=>{
+      const claimed=await tx.run('UPDATE bga_referral_view_sessions SET completed_at=? WHERE id=? AND user_id=? AND completed_at IS NULL',[Date.now(),sessionId,user.id]);
+      if(!claimed.changes)return {alreadyRecorded:true};
+      const media=session.targetType==='media'?await tx.get('SELECT media_type AS mediaType FROM bga_media_posts WHERE id=? AND moderation_status=\'approved\'',[session.targetId]):null;
+      const activity=session.targetType==='post'?'feed_view':media?.mediaType==='image'?'image_view':media?.mediaType==='video'?'video_view':'';
+      if(!activity)throw new Error('Content is no longer eligible for view tracking.');
+      await tx.run('INSERT IGNORE INTO bga_referral_activity (id,user_id,activity,target_id,created_at) VALUES (?,?,?,?,?)',[crypto.randomUUID(),user.id,activity,session.targetId,new Date().toISOString()]);
+      return {recorded:true};
+    });
     return res.json({success:true,data:result});
-  } catch(e){console.error('Referral view tracking failed:',e);return res.status(500).json({success:false,message:'Could not record the view.'});}
+  } catch(e){console.error('Referral view completion failed:',e);return res.status(500).json({success:false,message:'Could not complete view tracking.'});}
 });
 
 app.get('/api/referrals/friends', async (req, res) => {
