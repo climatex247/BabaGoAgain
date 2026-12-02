@@ -858,6 +858,7 @@ app.get('/api/referrals/progress', async (req,res) => {
 app.post('/api/referrals/activity/view/start', async (req,res) => {
   try {
     const user=await authenticatedUser(req,res); if(!user)return;
+    await referrals.ensureSchema();
     const targetType=req.body.postId?'post':req.body.mediaId?'media':'';
     const targetId=safeText(req.body.postId||req.body.mediaId,191);
     if(!targetType||!targetId)return res.status(400).json({success:false,message:'A post or media ID is required.'});
@@ -877,6 +878,7 @@ app.post('/api/referrals/activity/view/start', async (req,res) => {
 app.post('/api/referrals/activity/view/complete', async (req,res) => {
   try {
     const user=await authenticatedUser(req,res); if(!user)return;
+    await referrals.ensureSchema();
     const sessionId=safeText(req.body.sessionId,191);
     if(!sessionId)return res.status(400).json({success:false,message:'View session is required.'});
     const session=await db.get('SELECT id,target_type AS targetType,target_id AS targetId,started_at AS startedAt,completed_at AS completedAt FROM bga_referral_view_sessions WHERE id=? AND user_id=?',[sessionId,user.id]);
