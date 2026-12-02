@@ -441,6 +441,9 @@ app.get('/verify-email', async (req,res) => {
         [new Date().toISOString(), record.user_id]
       );
 
+      if (activated.changes === 1 && referrals && referrals.recordActivity) {
+        await referrals.recordActivity(record.user_id, 'email_verified', 'email');
+      }
       return activated.changes === 1;
     });
 
@@ -841,6 +844,28 @@ app.get('/api/referrals/me', async (req, res) => {
 });
 
 
+app.get('/api/referrals/progress', async (req,res) => {
+  try { const user=await authenticatedUser(req,res); if(!user)return;
+    const data=await referrals.referralProgress(user.id);
+    const qualified=data.filter(x=>x.qualified).length;
+    return res.json({success:true,data:{members:data,qualifiedCount:qualified,amountNaira:qualified*500,bonusUnlocked:qualified>=20}});
+  } catch(e){console.error('Referral progress failed:',e);return res.status(500).json({success:false,message:'Could not load referral progress.'});}
+});
+
+app.post('/api/referrals/activity/view', async (req,res) => {
+  try { const user=await authenticatedUser(req,res); if(!user)return;
+    const elapsed=Number(req.body.elapsedMs);
+    if(!Number.isFinite(elapsed)||elapsed<5000||elapsed>3600000)return res.status(400).json({success:false,message:'View duration is not valid.'});
+    let activity='',target='';
+    if(req.body.postId){target=safeText(req.body.postId,191);const row=await db.get('SELECT id FROM community_posts WHERE id=?',[target]);if(!row)return res.status(404).json({success:false,message:'Post not found.'});activity='feed_view';}
+    else if(req.body.mediaId){target=safeText(req.body.mediaId,191);const row=await db.get("SELECT id,media_type AS mediaType FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[target]);if(!row)return res.status(404).json({success:false,message:'Media not found.'});activity=row.mediaType==='video'?'video_view':row.mediaType==='image'?'image_view':'';if(!activity)return res.status(400).json({success:false,message:'Only image and video views count.'});if(elapsed<10000)return res.status(400).json({success:false,message:'Please view the content for at least 10 seconds.'});}
+    else return res.status(400).json({success:false,message:'A post or media ID is required.'});
+    if(activity==='feed_view'&&elapsed<5000)return res.status(400).json({success:false,message:'Please view the post for at least 5 seconds.'});
+    const result=await referrals.recordActivity(user.id,activity,target);
+    return res.json({success:true,data:result});
+  } catch(e){console.error('Referral view tracking failed:',e);return res.status(500).json({success:false,message:'Could not record the view.'});}
+});
+
 app.get('/api/referrals/friends', async (req, res) => {
   try {
     const user = await authenticatedUser(req, res);
@@ -891,6 +916,7 @@ app.post('/api/community/posts', async (req, res) => {
     if (!body) return res.status(400).json({ success:false, message:'Write something before publishing.' });
     const id = crypto.randomUUID(), createdAt = new Date().toISOString();
     await db.run('INSERT INTO community_posts (id,user_id,body,created_at) VALUES (?,?,?,?)', [id,user.id,body,createdAt]);
+    await referrals.recordActivity(user.id, 'community_post', id);
     res.status(201).json({ success:true, data:{ id, body, createdAt, authorName:user.full_name, commentCount:0 } });
   } catch (e) { console.error('Post creation failed:',e); res.status(500).json({success:false,message:'Could not publish your post.'}); }
 });
@@ -957,6 +983,7 @@ app.post('/api/community/posts/:id/comments', async (req,res) => {
     const body=inputText(req.body.body,1000); if(!body)return res.status(400).json({success:false,message:'Comment cannot be empty.'});
     const id=crypto.randomUUID(),createdAt=new Date().toISOString();
     await db.run('INSERT INTO post_comments (id,post_id,user_id,body,created_at) VALUES (?,?,?,?,?)',[id,post.id,user.id,body,createdAt]);
+    if (String(post.userId) !== String(user.id)) await referrals.recordActivity(user.id, 'content_comment', post.id);
     if(post.userId!==user.id){
       try {
         await db.run('INSERT INTO bga_notifications (id,user_id,type,title,body,link,is_read,created_at) VALUES (?,?,?,?,?,?,0,?)',[crypto.randomUUID(),post.userId,'community','New comment from '+String(user.full_name||'A member').slice(0,100),body.slice(0,300),'/community',createdAt]);
@@ -995,6 +1022,7 @@ app.post('/api/community/groups/:id/join', async (req,res) => {
     if(!group)return res.status(404).json({success:false,message:'Group not found.'});
     const joinedAt=new Date().toISOString();
     const result=await db.run('INSERT IGNORE INTO group_members (group_id,user_id,joined_at) VALUES (?,?,?)',[group.id,user.id,joinedAt]);
+    if (result.changes) await referrals.recordActivity(user.id, 'group_join', group.id);
     if(result.changes && String(group.creatorId)!==String(user.id)){
       try {
         await db.run('INSERT INTO bga_notifications (id,user_id,type,title,body,link,is_read,created_at) VALUES (?,?,?,?,?,?,0,?)',[crypto.randomUUID(),group.creatorId,'community','New group member','Someone joined your group: '+group.name.slice(0,100),'/community',joinedAt]);
@@ -1176,22 +1204,16 @@ app.get('/admin/wallet', (req,res) => res.sendFile(path.join(frontendPath, 'admi
 app.get('/api/wallet/me', async (req,res) => {
   try {
     const user = await authenticatedUser(req,res); if (!user) return;
-    let roles = []; try { roles = JSON.parse(user.roles_json || '[]'); } catch {}
-    const appRow = await db.get("SELECT state FROM volunteer_applications WHERE user_id=?", [user.id]);
-    if (!roles.includes('Volunteer') && appRow?.state !== 'approved') return res.status(403).json({success:false,message:'The earnings wallet is available to approved volunteers. Select Volunteer during registration or contact the coordination team.'});
     const balanceKoboExact = await walletBalanceKobo(user.id);
     const transactions = await db.all("SELECT id,type,CAST(amount_kobo AS CHAR) AS amountKobo,reference,description,created_at AS createdAt FROM wallet_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50",[user.id]);
     const payouts = await db.all("SELECT id,CAST(amount_kobo AS CHAR) AS amountKobo,recipient_type AS recipientType,status,opay_reference AS reference,opay_order_no AS providerOrderNo,failure_reason AS failureReason,requested_at AS requestedAt,updated_at AS updatedAt FROM wallet_payouts WHERE user_id=? ORDER BY requested_at DESC LIMIT 25",[user.id]);
     res.json({success:true,data:{...walletBalanceResponse(balanceKoboExact),transactions,payouts,opayConfigured:opay.config().enabled}});
-  } catch(e) { console.error('Wallet summary failed:',e.message); res.status(500).json({success:false,message:'Could not load volunteer wallet.'}); }
+  } catch(e) { console.error('Wallet summary failed:',e.message); res.status(500).json({success:false,message:'Could not load member wallet.'}); }
 });
 
 app.post('/api/wallet/payouts', async (req,res) => {
   try {
     const user = await authenticatedUser(req,res); if (!user) return;
-    let roles = []; try { roles = JSON.parse(user.roles_json || '[]'); } catch {}
-    const appRow = await db.get("SELECT state FROM volunteer_applications WHERE user_id=?", [user.id]);
-    if (!roles.includes('Volunteer') && appRow?.state !== 'approved') return res.status(403).json({success:false,message:'Only registered or approved volunteers can request payouts.'});
     if (!process.env.WALLET_ENCRYPTION_KEY || process.env.WALLET_ENCRYPTION_KEY.trim().length < 32) return res.status(503).json({success:false,message:'Wallet payout security is not configured yet. Contact the administrator.'});
     const amountNaira = Number(req.body.amountNaira);
     const requestedAmountKobo = amountNaira * 100;
@@ -1228,7 +1250,7 @@ app.post('/api/wallet/payouts', async (req,res) => {
         [user.id]
       );
       const balance = BigInt(row?.balance || '0'), amountKobo = requestedAmountKobo;
-      if (balance < BigInt(amountKobo)) throw Object.assign(new Error('Your available volunteer balance is insufficient for this payout.'),{statusCode:400});
+      if (balance < BigInt(amountKobo)) throw Object.assign(new Error('Your available wallet balance is insufficient for this payout.'),{statusCode:400});
       await tx.run('INSERT INTO wallet_payouts (id,user_id,amount_kobo,recipient_type,recipient_name,recipient_data_encrypted,status,opay_reference,requested_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [payoutId,user.id,amountKobo,recipientType,recipientName,encrypted,'pending',ref,now,now]);
       await tx.run('INSERT INTO wallet_transactions (id,user_id,type,amount_kobo,reference,description,related_payout_id,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)', [crypto.randomUUID(),user.id,'payout_hold',-amountKobo,'PAYOUT-HOLD-'+payoutId,'Reserved for volunteer payout',payoutId,user.id,now]);
     });
