@@ -364,13 +364,13 @@ function createReferralService(db) {
   async function referralProgress(referrerId) {
     await ensureSchema();
     const rows = await db.all(`
-      SELECT r.user_id AS memberId,u.full_name AS name,u.email_verified AS emailVerified,u.status AS accountStatus,
+      SELECT r.user_id AS memberId,u.full_name AS name,u.email_verified AS emailVerified,u.status AS accountStatus,r.created_at AS joinedAt,
              GROUP_CONCAT(DISTINCT a.activity) AS activities,w.reference AS rewardReference
       FROM bga_referral_relationships r JOIN users u ON u.id=r.user_id
       LEFT JOIN bga_referral_activity a ON a.user_id=r.user_id
       LEFT JOIN wallet_transactions w ON w.reference=CONCAT('REFERRAL-500-',r.user_id)
       WHERE r.sponsor_id=?
-      GROUP BY r.user_id,u.full_name,u.email_verified,u.status,w.reference
+      GROUP BY r.user_id,u.full_name,u.email_verified,u.status,r.created_at,w.reference
       ORDER BY r.created_at DESC LIMIT 200
     `,[String(referrerId)]);
     const bonuses = await db.all('SELECT bonus_type AS bonusType,status,CAST(amount_kobo AS CHAR) AS amountKobo FROM bga_referral_bonuses WHERE user_id=? ORDER BY bonus_type',[String(referrerId)]);
