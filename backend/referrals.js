@@ -42,6 +42,18 @@ function createReferralService(db) {
         `);
 
         await db.run(`
+          CREATE TABLE IF NOT EXISTS bga_referral_activity (
+            id VARCHAR(191) NOT NULL PRIMARY KEY,
+            user_id VARCHAR(191) NOT NULL,
+            activity VARCHAR(40) NOT NULL,
+            target_id VARCHAR(191) NOT NULL DEFAULT '',
+            created_at VARCHAR(40) NOT NULL,
+            UNIQUE KEY uq_bga_referral_activity (user_id, activity, target_id),
+            KEY idx_bga_referral_activity_user (user_id, activity)
+          ) ENGINE=InnoDB DEFAULT CHARACTER SET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        `);
+
+        await db.run(`
           CREATE TABLE IF NOT EXISTS bga_referral_matrix_lock (
             id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
             touched_at VARCHAR(40) NOT NULL
@@ -279,11 +291,78 @@ function createReferralService(db) {
     });
   }
 
+
+  const REQUIRED_ACTIVITIES = ['email_verified','community_post','group_join','feed_view','video_view','image_view','content_like','content_comment'];
+
+  async function evaluateMember(tx, memberId) {
+    const activities = await tx.all('SELECT DISTINCT activity FROM bga_referral_activity WHERE user_id=?',[String(memberId)]);
+    const completed = new Set(activities.map(row => row.activity));
+    const missing = REQUIRED_ACTIVITIES.filter(activity => !completed.has(activity));
+    if (missing.length) return {qualified:false,missing};
+    const relationship = await tx.get('SELECT sponsor_id FROM bga_referral_relationships WHERE user_id=?',[String(memberId)]);
+    if (!relationship) return {qualified:false,missing:['referral_relationship']};
+    const referrerId = String(relationship.sponsor_id);
+    const now = new Date().toISOString();
+    const rewardReference = 'REFERRAL-500-' + String(memberId);
+    const existing = await tx.get('SELECT id FROM wallet_transactions WHERE reference=?',[rewardReference]);
+    if (!existing) await tx.run(
+      'INSERT INTO wallet_transactions (id,user_id,type,amount_kobo,reference,description,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)',
+      [crypto.randomUUID(),referrerId,'volunteer_credit',50000,rewardReference,'Qualified referral reward: ₦500',String(memberId),now]
+    );
+    const countRow = await tx.get(`
+      SELECT COUNT(*) AS total FROM bga_referral_relationships r
+      JOIN wallet_transactions w ON w.reference=CONCAT('REFERRAL-500-',r.user_id)
+      WHERE r.sponsor_id=?
+    `,[referrerId]);
+    const qualifiedCount = Number(countRow?.total || 0);
+    if (qualifiedCount >= 20) {
+      for (const [kind,amount] of [['airtime',200000],['data',200000]]) {
+        const reference = 'REFERRAL-MILESTONE-' + kind + '-' + referrerId;
+        const prior = await tx.get('SELECT id FROM wallet_transactions WHERE reference=?',[reference]);
+        if (!prior) await tx.run(
+          'INSERT INTO wallet_transactions (id,user_id,type,amount_kobo,reference,description,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)',
+          [crypto.randomUUID(),referrerId,'volunteer_credit',amount,reference,'20 qualified referrals: ₦2,000 '+kind+' bonus',null,now]
+        );
+      }
+    }
+    return {qualified:true,referrerId,qualifiedCount};
+  }
+
+  async function recordActivity(userId, activity, targetId='') {
+    if (!REQUIRED_ACTIVITIES.includes(activity)) throw new Error('Unknown referral activity.');
+    await ensureSchema();
+    return db.transaction(async tx => {
+      await tx.run('INSERT IGNORE INTO bga_referral_activity (id,user_id,activity,target_id,created_at) VALUES (?,?,?,?,?)',
+        [crypto.randomUUID(),String(userId),activity,String(targetId || '').slice(0,191),new Date().toISOString()]);
+      return evaluateMember(tx,userId);
+    });
+  }
+
+  async function referralProgress(referrerId) {
+    await ensureSchema();
+    const rows = await db.all(`
+      SELECT r.user_id AS memberId,u.full_name AS name,u.email_verified AS emailVerified,u.status AS accountStatus,
+             GROUP_CONCAT(DISTINCT a.activity) AS activities,w.reference AS rewardReference
+      FROM bga_referral_relationships r JOIN users u ON u.id=r.user_id
+      LEFT JOIN bga_referral_activity a ON a.user_id=r.user_id
+      LEFT JOIN wallet_transactions w ON w.reference=CONCAT('REFERRAL-500-',r.user_id)
+      WHERE r.sponsor_id=?
+      GROUP BY r.user_id,u.full_name,u.email_verified,u.status,w.reference
+      ORDER BY r.created_at DESC LIMIT 200
+    `,[String(referrerId)]);
+    return rows.map(row => {
+      const completed = new Set(String(row.activities || '').split(',').filter(Boolean));
+      return {...row,qualified:!!row.rewardReference,missing:REQUIRED_ACTIVITIES.filter(x=>!completed.has(x)),activities:[...completed]};
+    });
+  }
+
   return {
     ensureSchema,
     registerMember,
     getOrCreateMemberCode,
-    backfillVerifiedMembers
+    backfillVerifiedMembers,
+    recordActivity,
+    referralProgress
   };
 }
 
