@@ -54,6 +54,18 @@ function createReferralService(db) {
         `);
 
         await db.run(`
+          CREATE TABLE IF NOT EXISTS bga_referral_view_sessions (
+            id VARCHAR(191) NOT NULL PRIMARY KEY,
+            user_id VARCHAR(191) NOT NULL,
+            target_type VARCHAR(20) NOT NULL,
+            target_id VARCHAR(191) NOT NULL,
+            started_at BIGINT NOT NULL,
+            completed_at BIGINT NULL,
+            KEY idx_bga_referral_view_user (user_id,target_type,target_id)
+          ) ENGINE=InnoDB DEFAULT CHARACTER SET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        `);
+
+        await db.run(`
           CREATE TABLE IF NOT EXISTS bga_referral_bonuses (
             id VARCHAR(191) NOT NULL PRIMARY KEY,
             user_id VARCHAR(191) NOT NULL,
