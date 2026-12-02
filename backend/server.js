@@ -445,7 +445,8 @@ app.get('/verify-email', async (req,res) => {
     });
 
     if (verified && referrals && referrals.recordActivity) {
-      await referrals.recordActivity(record.user_id, 'email_verified', 'email');
+      try { await referrals.recordActivity(record.user_id, 'email_verified', 'email'); }
+      catch (activityError) { console.error('Referral verification activity could not be recorded:', activityError.message); }
     }
 
     if (!verified) {
