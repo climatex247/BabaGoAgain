@@ -62,6 +62,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('matrixParent').textContent =
       'Matrix parent: ' + (data.matrixParentName || 'Not applicable');
 
+    const progressPanel = document.createElement('section');
+    progressPanel.className = 'community-card';
+    progressPanel.innerHTML = '<h3>Referral rewards</h3><p id="qualifiedReferralCount">Loading qualified referrals…</p><p id="referralCashReward"></p><p id="referralBonusStatus"></p>';
+    document.querySelector('main')?.prepend(progressPanel);
+    try {
+      const progressResponse = await fetch('/api/referrals/progress', {credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store'});
+      const progressResult = await progressResponse.json().catch(()=>({}));
+      if (!progressResponse.ok || !progressResult.success) throw new Error(progressResult.message || 'Could not load reward progress.');
+      const progress = progressResult.data;
+      progressPanel.querySelector('#qualifiedReferralCount').textContent = progress.qualifiedCount + ' qualified referrals out of 20 for the airtime and data milestone.';
+      progressPanel.querySelector('#referralCashReward').textContent = 'Withdrawable referral earnings: ₦' + Number(progress.amountNaira || 0).toLocaleString('en-NG');
+      progressPanel.querySelector('#referralBonusStatus').textContent = progress.bonusUnlocked ? 'Airtime and data bonuses unlocked. Delivery status will appear when a top-up provider is connected.' : 'At 20 qualified referrals, you unlock ₦2,000 airtime and ₦2,000 data.';
+    } catch (error) {
+      const p = document.createElement('p'); p.textContent = error.message; progressPanel.append(p);
+    }
+
     const invitedList = document.getElementById('invitedMembers');
     if (invitedList) {
       try {
@@ -91,9 +107,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             details.append(name, joined);
             const state = document.createElement('span');
             state.className = 'invited-status';
-            state.textContent = Number(member.emailVerified) === 1 && member.accountStatus === 'active'
-              ? 'Verified'
-              : 'Pending verification';
+            state.textContent = member.qualified
+              ? 'Qualified · ₦500 earned'
+              : (Number(member.emailVerified) === 1 && member.accountStatus === 'active'
+                ? 'Verified · Activities remaining: ' + (member.missing || []).join(', ')
+                : 'Pending verification');
             item.append(details, state);
             invitedList.append(item);
           });
