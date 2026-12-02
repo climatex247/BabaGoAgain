@@ -361,10 +361,11 @@ function createReferralService(db) {
       GROUP BY r.user_id,u.full_name,u.email_verified,u.status,w.reference
       ORDER BY r.created_at DESC LIMIT 200
     `,[String(referrerId)]);
-    return rows.map(row => {
+    const bonuses = await db.all('SELECT bonus_type AS bonusType,status,CAST(amount_kobo AS CHAR) AS amountKobo FROM bga_referral_bonuses WHERE user_id=? ORDER BY bonus_type',[String(referrerId)]);
+    return {members:rows.map(row => {
       const completed = new Set(String(row.activities || '').split(',').filter(Boolean));
       return {...row,qualified:!!row.rewardReference,missing:REQUIRED_ACTIVITIES.filter(x=>!completed.has(x)),activities:[...completed]};
-    });
+    }),bonuses};
   }
 
   return {
