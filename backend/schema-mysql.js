@@ -161,6 +161,16 @@ async function initializeCoreSchema(db) {
   `);
 
   await db.run(`
+    CREATE TABLE IF NOT EXISTS community_post_likes (
+      post_id VARCHAR(191) NOT NULL,
+      user_id VARCHAR(191) NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      PRIMARY KEY (post_id,user_id),
+      KEY idx_community_post_likes_user (user_id,created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.run(`
     CREATE TABLE IF NOT EXISTS post_comments (
       id VARCHAR(191) NOT NULL PRIMARY KEY,
       post_id VARCHAR(191) NOT NULL,
