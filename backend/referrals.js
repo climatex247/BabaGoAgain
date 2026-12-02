@@ -54,6 +54,18 @@ function createReferralService(db) {
         `);
 
         await db.run(`
+          CREATE TABLE IF NOT EXISTS bga_referral_bonuses (
+            id VARCHAR(191) NOT NULL PRIMARY KEY,
+            user_id VARCHAR(191) NOT NULL,
+            bonus_type VARCHAR(20) NOT NULL,
+            amount_kobo BIGINT NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            created_at VARCHAR(40) NOT NULL,
+            UNIQUE KEY uq_bga_referral_bonus (user_id, bonus_type)
+          ) ENGINE=InnoDB DEFAULT CHARACTER SET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        `);
+
+        await db.run(`
           CREATE TABLE IF NOT EXISTS bga_referral_matrix_lock (
             id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
             touched_at VARCHAR(40) NOT NULL
@@ -317,11 +329,10 @@ function createReferralService(db) {
     const qualifiedCount = Number(countRow?.total || 0);
     if (qualifiedCount >= 20) {
       for (const [kind,amount] of [['airtime',200000],['data',200000]]) {
-        const reference = 'REFERRAL-MILESTONE-' + kind + '-' + referrerId;
-        const prior = await tx.get('SELECT id FROM wallet_transactions WHERE reference=?',[reference]);
+        const prior = await tx.get('SELECT id FROM bga_referral_bonuses WHERE user_id=? AND bonus_type=?',[referrerId,kind]);
         if (!prior) await tx.run(
-          'INSERT INTO wallet_transactions (id,user_id,type,amount_kobo,reference,description,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)',
-          [crypto.randomUUID(),referrerId,'volunteer_credit',amount,reference,'20 qualified referrals: ₦2,000 '+kind+' bonus',null,now]
+          'INSERT INTO bga_referral_bonuses (id,user_id,bonus_type,amount_kobo,status,created_at) VALUES (?,?,?,?,?,?)',
+          [crypto.randomUUID(),referrerId,kind,amount,'pending',now]
         );
       }
     }
