@@ -885,15 +885,12 @@ app.post('/api/referrals/activity/view/complete', async (req,res) => {
     const minimum=session.targetType==='post'?5000:10000;
     if(elapsed<minimum)return res.status(400).json({success:false,message:'Keep the content open a little longer before completing this view.'});
     if(elapsed>3600000)return res.status(400).json({success:false,message:'View session expired.'});
-    const result=await db.transaction(async tx=>{
-      const claimed=await tx.run('UPDATE bga_referral_view_sessions SET completed_at=? WHERE id=? AND user_id=? AND completed_at IS NULL',[Date.now(),sessionId,user.id]);
-      if(!claimed.changes)return {alreadyRecorded:true};
-      const media=session.targetType==='media'?await tx.get('SELECT media_type AS mediaType FROM bga_media_posts WHERE id=? AND moderation_status=\'approved\'',[session.targetId]):null;
-      const activity=session.targetType==='post'?'feed_view':media?.mediaType==='image'?'image_view':media?.mediaType==='video'?'video_view':'';
-      if(!activity)throw new Error('Content is no longer eligible for view tracking.');
-      await tx.run('INSERT IGNORE INTO bga_referral_activity (id,user_id,activity,target_id,created_at) VALUES (?,?,?,?,?)',[crypto.randomUUID(),user.id,activity,session.targetId,new Date().toISOString()]);
-      return {recorded:true};
-    });
+    const claimed=await db.run('UPDATE bga_referral_view_sessions SET completed_at=? WHERE id=? AND user_id=? AND completed_at IS NULL',[Date.now(),sessionId,user.id]);
+    if(!claimed.changes)return res.json({success:true,message:'View already recorded.'});
+    const media=session.targetType==='media'?await db.get("SELECT media_type AS mediaType FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[session.targetId]):null;
+    const activity=session.targetType==='post'?'feed_view':media?.mediaType==='image'?'image_view':media?.mediaType==='video'?'video_view':'';
+    if(!activity)throw new Error('Content is no longer eligible for view tracking.');
+    const result=await referrals.recordActivity(user.id,activity,session.targetId);
     return res.json({success:true,data:result});
   } catch(e){console.error('Referral view completion failed:',e);return res.status(500).json({success:false,message:'Could not complete view tracking.'});}
 });
