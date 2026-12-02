@@ -902,21 +902,25 @@ app.get('/api/public-profiles', async (req,res) => {
   });
   app.post('/api/media/:id/like', async (req,res) => {
     try { const me=await user(req,res); if(!me)return; await ensureSchema();
-      const media=await db.get("SELECT id FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
+      const media=await db.get("SELECT id,user_id AS ownerId FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
       if(!media)return res.status(404).json({success:false,message:'Media not found.'});
       const prior=await db.get("SELECT media_id FROM bga_media_likes WHERE media_id=? AND user_id=?",[media.id,me.id]);
       if(prior)await db.run("DELETE FROM bga_media_likes WHERE media_id=? AND user_id=?",[media.id,me.id]);
-      else await db.run("INSERT INTO bga_media_likes (media_id,user_id,created_at) VALUES (?,?,?)",[media.id,me.id,date()]);
+      else {
+        await db.run("INSERT INTO bga_media_likes (media_id,user_id,created_at) VALUES (?,?,?)",[media.id,me.id,date()]);
+        if(String(media.ownerId)!==String(me.id) && referrals?.recordActivity) await referrals.recordActivity(me.id,'content_like',media.id);
+      }
       const total=await db.get("SELECT COUNT(*) AS total FROM bga_media_likes WHERE media_id=?",[media.id]);
       res.json({success:true,data:{liked:!prior,likesCount:Number(total.total||0)}});
     } catch(e){console.error('media like',e);res.status(500).json({success:false,message:'Could not update like.'});}
   });
   app.post('/api/media/:id/comments', async (req,res) => {
     try { const me=await user(req,res); if(!me)return; await ensureSchema();
-      const media=await db.get("SELECT id FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
+      const media=await db.get("SELECT id,user_id AS ownerId FROM bga_media_posts WHERE id=? AND moderation_status='approved'",[req.params.id]);
       if(!media)return res.status(404).json({success:false,message:'Media not found.'});
       const body=safe(req.body.body,1000); if(!body)return res.status(400).json({success:false,message:'Write a comment first.'});
       await db.run("INSERT INTO bga_media_comments (id,media_id,user_id,body,created_at) VALUES (?,?,?,?,?)",[id(),media.id,me.id,body,date()]);
+      if(String(media.ownerId)!==String(me.id) && referrals?.recordActivity) await referrals.recordActivity(me.id,'content_comment',media.id);
       res.status(201).json({success:true,message:'Comment posted.'});
     } catch(e){console.error('media comment',e);res.status(500).json({success:false,message:'Could not post comment.'});}
   });
