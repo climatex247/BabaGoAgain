@@ -847,9 +847,10 @@ app.get('/api/referrals/me', async (req, res) => {
 
 app.get('/api/referrals/progress', async (req,res) => {
   try { const user=await authenticatedUser(req,res); if(!user)return;
-    const data=await referrals.referralProgress(user.id);
-    const qualified=data.filter(x=>x.qualified).length;
-    return res.json({success:true,data:{members:data,qualifiedCount:qualified,amountNaira:qualified*500,bonusUnlocked:qualified>=20}});
+    const progress=await referrals.referralProgress(user.id);
+    const members=progress.members || [];
+    const qualified=members.filter(x=>x.qualified).length;
+    return res.json({success:true,data:{members,bonuses:progress.bonuses||[],qualifiedCount:qualified,amountNaira:qualified*500,bonusUnlocked:qualified>=20}});
   } catch(e){console.error('Referral progress failed:',e);return res.status(500).json({success:false,message:'Could not load referral progress.'});}
 });
 
