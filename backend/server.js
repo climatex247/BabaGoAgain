@@ -977,6 +977,31 @@ app.get('/api/community/posts/:id/comments', async (req,res) => {
   } catch(e) { console.error('Comments read failed:',e); res.status(500).json({success:false,message:'Could not load comments.'}); }
 });
 
+app.get('/api/community/posts/:id/likes', async (req,res) => {
+  try { const user=await authenticatedUser(req,res); if(!user)return;
+    const post=await db.get('SELECT id FROM community_posts WHERE id=?',[req.params.id]);
+    if(!post)return res.status(404).json({success:false,message:'Post not found.'});
+    const row=await db.get('SELECT COUNT(*) AS total FROM community_post_likes WHERE post_id=?',[post.id]);
+    const mine=await db.get('SELECT post_id FROM community_post_likes WHERE post_id=? AND user_id=?',[post.id,user.id]);
+    return res.json({success:true,data:{likesCount:Number(row.total||0),likedByMe:!!mine}});
+  } catch(e){console.error('Post likes read failed:',e);return res.status(500).json({success:false,message:'Could not load likes.'});}
+});
+
+app.post('/api/community/posts/:id/like', async (req,res) => {
+  try { const user=await authenticatedUser(req,res); if(!user)return;
+    const post=await db.get('SELECT id,user_id AS ownerId FROM community_posts WHERE id=?',[req.params.id]);
+    if(!post)return res.status(404).json({success:false,message:'Post not found.'});
+    const prior=await db.get('SELECT post_id FROM community_post_likes WHERE post_id=? AND user_id=?',[post.id,user.id]);
+    if(prior) await db.run('DELETE FROM community_post_likes WHERE post_id=? AND user_id=?',[post.id,user.id]);
+    else {
+      await db.run('INSERT INTO community_post_likes (post_id,user_id,created_at) VALUES (?,?,?)',[post.id,user.id,new Date().toISOString()]);
+      if(String(post.ownerId)!==String(user.id)) await referrals.recordActivity(user.id,'content_like',post.id);
+    }
+    const total=await db.get('SELECT COUNT(*) AS total FROM community_post_likes WHERE post_id=?',[post.id]);
+    return res.json({success:true,data:{liked:!prior,likesCount:Number(total.total||0)}});
+  } catch(e){console.error('Post like failed:',e);return res.status(500).json({success:false,message:'Could not update like.'});}
+});
+
 app.post('/api/community/posts/:id/comments', async (req,res) => {
   try {
     const user=await authenticatedUser(req,res); if(!user)return;
